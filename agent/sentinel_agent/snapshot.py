@@ -1,0 +1,89 @@
+"""Assembles one Snapshot from all collectors.
+
+Each collector is isolated: if one fails (a permission error, a missing tool), the
+snapshot is still sent with the other metrics and the failure is named in
+`collector_errors`, so the server sees partial data instead of silence.
+"""
+
+import logging
+import platform
+import socket
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from types import ModuleType
+from typing import TypeVar
+
+import psutil
+
+from sentinel_agent import __version__
+from sentinel_agent.collectors.cpu import CpuCollector
+from sentinel_agent.collectors.disk import DiskCollector
+from sentinel_agent.collectors.memory import MemoryCollector
+from sentinel_agent.collectors.network import NetworkCollector
+from sentinel_agent.collectors.processes import ProcessCollector
+from sentinel_agent.collectors.services import (
+    Runner,
+    ServiceCollector,
+    run_command,
+    systemd_is_running,
+)
+from sentinel_agent.config import CollectionConfig
+from sentinel_agent.schemas import AgentInfo, Snapshot
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T")
+
+
+def build_agent_info(ps: ModuleType = psutil) -> AgentInfo:
+    return AgentInfo(
+        agent_version=__version__,
+        hostname=socket.gethostname(),
+        platform=platform.system(),
+        platform_release=platform.release(),
+        boot_time=datetime.fromtimestamp(ps.boot_time(), UTC),
+    )
+
+
+class SnapshotCollector:
+    def __init__(
+        self,
+        config: CollectionConfig,
+        ps: ModuleType = psutil,
+        service_runner: Runner = run_command,
+        systemctl_path: str | None = None,
+        systemd_running: Callable[[], bool] = systemd_is_running,
+    ) -> None:
+        self._ps = ps
+        self.cpu = CpuCollector(ps)
+        self.memory = MemoryCollector(ps)
+        self.disks = DiskCollector(config.ignored_filesystems, ps)
+        self.network = NetworkCollector(config.ignored_interface_prefixes, ps)
+        self.processes = ProcessCollector(config.processes, ps)
+        self.services = ServiceCollector(
+            config.services, service_runner, systemctl_path, systemd_running
+        )
+
+    def collect(self) -> Snapshot:
+        errors: list[str] = []
+
+        def safe(name: str, fn: Callable[[], T]) -> T | None:
+            try:
+                return fn()
+            except Exception:
+                logger.exception("collector_failed", extra={"collector": name})
+                errors.append(name)
+                return None
+
+        uptime = safe("uptime", lambda: int(time.time() - self._ps.boot_time())) or 0
+        return Snapshot(
+            collected_at=datetime.now(UTC),
+            uptime_seconds=max(uptime, 0),
+            cpu=safe(self.cpu.name, self.cpu.collect),
+            memory=safe(self.memory.name, self.memory.collect),
+            disks=safe(self.disks.name, self.disks.collect) or [],
+            network=safe(self.network.name, self.network.collect) or [],
+            processes=safe(self.processes.name, self.processes.collect) or [],
+            services=safe(self.services.name, self.services.collect) or [],
+            collector_errors=errors,
+        )

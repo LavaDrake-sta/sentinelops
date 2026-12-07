@@ -1,0 +1,27 @@
+# /etc/sentinelops/agent.yaml
+# Every key can be overridden with an environment variable SENTINEL_AGENT_<KEY>,
+# e.g. SENTINEL_AGENT_API_URL, SENTINEL_AGENT_SERVICES="nginx,ssh".
+
+api_url: https://sentinelops.example.com
+
+# Recommended: keep the secret out of this file.
+#   install -m 0640 -o root -g sentinel-agent /dev/stdin /etc/sentinelops/agent.token
+token_file: /etc/sentinelops/agent.token
+
+interval_seconds: 15
+request_timeout_seconds: 10
+max_snapshots_per_request: 20
+buffer_max_snapshots: 1000      # ~4 hours at 15 s; oldest dropped when full
+backoff_base_seconds: 2
+backoff_max_seconds: 300
+
+verify_tls: true
+# ca_bundle: /etc/sentinelops/ca.pem   # for a private CA
+# allow_insecure_http: true            # local development only
+
+log_level: INFO
+
+collection:
+  processes: [nginx, postgres]
+  services: [nginx, ssh, cron]          # ".service" is added when no unit type is given
+  # ignored_filesystems / ignored_interface_prefixes have sensible defaults

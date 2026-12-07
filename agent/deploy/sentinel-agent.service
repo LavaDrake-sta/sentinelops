@@ -1,0 +1,40 @@
+[Unit]
+Description=SentinelOps monitoring agent
+Documentation=https://github.com/LavaDrake-sta/sentinelops/tree/main/agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sentinel-agent
+Group=sentinel-agent
+ExecStart=/opt/sentinelops-agent/venv/bin/sentinel-agent --config /etc/sentinelops/agent.yaml
+Restart=on-failure
+RestartSec=10
+# SIGTERM -> the agent stops its loop immediately (Event.wait is interrupted)
+TimeoutStopSec=15
+
+# --- Resource limits: enforce the "negligible overhead" requirement ---
+MemoryMax=100M
+CPUQuota=10%
+Nice=10
+
+# --- Hardening: the agent only reads system state and talks HTTPS ---
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+# Phase 9 (recovery actions) will need one narrowly scoped privileged helper;
+# NoNewPrivileges and CapabilityBoundingSet will be revisited there, not loosened here.
+
+[Install]
+WantedBy=multi-user.target

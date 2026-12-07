@@ -1,0 +1,166 @@
+"""Agent loop behaviour with a scripted sender and a manual clock."""
+
+import threading
+import time
+from collections.abc import Iterator
+
+import pytest
+
+from sentinel_agent.agent import AUTH_RETRY_FLOOR_SECONDS, Agent
+from sentinel_agent.backoff import Backoff
+from sentinel_agent.buffer import SnapshotBuffer
+from sentinel_agent.schemas import MetricsBatch, Snapshot
+from sentinel_agent.transport import AuthError, EndpointError, RejectedError, TransientError
+from tests.fakes import FakeClock, make_agent_info, make_snapshot
+
+
+class ScriptedSender:
+    """Raises the next scripted error, or accepts when the script says None."""
+
+    def __init__(self, script: list[Exception | None] | None = None) -> None:
+        self.script = list(script or [])
+        self.sent: list[MetricsBatch] = []
+
+    def send(self, batch: MetricsBatch) -> None:
+        outcome = self.script.pop(0) if self.script else None
+        if outcome is not None:
+            raise outcome
+        self.sent.append(batch)
+
+
+def snapshots() -> Iterator[Snapshot]:
+    minute = 0
+    while True:
+        yield make_snapshot(minute % 60)
+        minute += 1
+
+
+def make_agent(
+    sender: ScriptedSender, clock: FakeClock, *, buffer_size: int = 100, chunk: int = 20
+) -> Agent:
+    source = snapshots()
+    return Agent(
+        collect=lambda: next(source),
+        sender=sender,
+        agent_info=make_agent_info(),
+        buffer=SnapshotBuffer(buffer_size),
+        backoff=Backoff(base=2, cap=300, rng=lambda: 0.0),
+        interval_seconds=15,
+        max_snapshots_per_request=chunk,
+        clock=clock,
+    )
+
+
+def test_tick_collects_and_sends() -> None:
+    sender, clock = ScriptedSender(), FakeClock()
+    agent = make_agent(sender, clock)
+
+    agent.tick()
+
+    assert len(sender.sent) == 1
+    assert len(agent.buffer) == 0
+
+
+def test_outage_keeps_data_and_backs_off_then_delivers_everything() -> None:
+    sender = ScriptedSender([TransientError("down"), TransientError("down")])
+    clock = FakeClock()
+    agent = make_agent(sender, clock)
+
+    agent.tick()  # fails -> retry in 1 s (base 2, jitter 0 -> 1)
+    assert len(agent.buffer) == 1
+    assert agent.retry_at == clock.now + 1
+
+    clock.advance(15)
+    agent.tick()  # retry allowed, fails again -> retry in 2 s
+    assert len(agent.buffer) == 2
+    assert agent.retry_at == clock.now + 2
+
+    clock.advance(1)
+    agent.flush()  # still inside the backoff window: no request
+    assert sender.sent == []
+
+    clock.advance(14)
+    agent.tick()  # API is back: all three snapshots go out, oldest first
+
+    assert len(agent.buffer) == 0
+    sent = [s.uptime_seconds for batch in sender.sent for s in batch.snapshots]
+    assert sent == [100, 101, 102]
+    assert agent.retry_at == 0.0
+
+
+def test_large_backlog_is_sent_in_chunks() -> None:
+    sender = ScriptedSender([TransientError("down")])
+    clock = FakeClock()
+    agent = make_agent(sender, clock, chunk=2)
+
+    agent.tick()
+    for _ in range(4):
+        clock.advance(15)
+        agent.buffer.append(make_snapshot())
+    agent.flush()
+
+    assert [len(batch.snapshots) for batch in sender.sent] == [2, 2, 1]
+
+
+def test_retry_after_from_server_is_respected() -> None:
+    sender = ScriptedSender([TransientError("busy", status=429, retry_after=120)])
+    clock = FakeClock()
+    agent = make_agent(sender, clock)
+
+    agent.tick()
+
+    assert agent.retry_at == clock.now + 120
+
+
+@pytest.mark.parametrize(
+    "error", [AuthError("HTTP 401", status=401), EndpointError("HTTP 404", status=404)]
+)
+def test_config_errors_keep_data_and_wait_at_least_a_minute(error: Exception) -> None:
+    sender = ScriptedSender([error])
+    clock = FakeClock()
+    agent = make_agent(sender, clock)
+
+    agent.tick()
+
+    assert len(agent.buffer) == 1
+    assert agent.retry_at == clock.now + AUTH_RETRY_FLOOR_SECONDS
+
+
+def test_rejected_batch_is_dropped_and_sending_continues() -> None:
+    sender = ScriptedSender([RejectedError("HTTP 422", status=422)])
+    clock = FakeClock()
+    agent = make_agent(sender, clock, chunk=1)
+    agent.buffer.append(make_snapshot(30))
+
+    agent.tick()  # first chunk rejected and dropped, second chunk delivered
+
+    assert len(agent.buffer) == 0
+    assert [b.snapshots[0].uptime_seconds for b in sender.sent] == [100]
+
+
+def test_long_outage_is_bounded_by_buffer_size() -> None:
+    sender = ScriptedSender([TransientError("down")] * 100)
+    clock = FakeClock()
+    agent = make_agent(sender, clock, buffer_size=5)
+
+    for _ in range(12):
+        agent.tick()
+        clock.advance(400)  # past any backoff
+
+    assert len(agent.buffer) == 5
+    assert agent.buffer.dropped == 7
+
+
+def test_run_stops_promptly_when_stop_event_is_set() -> None:
+    sender = ScriptedSender()
+    agent = make_agent(sender, FakeClock())
+    agent._clock = time.monotonic  # real clock for the real loop
+    agent._interval = 3600  # would sleep for an hour if stop did not interrupt the wait
+
+    thread = threading.Thread(target=agent.run)
+    thread.start()
+    agent.stop()
+    thread.join(timeout=2)
+
+    assert not thread.is_alive()
+    assert len(sender.sent) == 1
