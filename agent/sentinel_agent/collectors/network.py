@@ -7,6 +7,16 @@ import psutil
 
 from sentinel_agent.schemas import NetworkMetrics
 
+# Windows with a right-to-left UI language (e.g. Hebrew) prefixes interface names with
+# invisible bidi control characters (U+200F ...). They break matching and display.
+_BIDI_CONTROLS = dict.fromkeys(
+    [0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)], None
+)
+
+
+def clean_interface_name(name: str) -> str:
+    return name.translate(_BIDI_CONTROLS).strip()
+
 
 def _rate(current: int, previous: int, elapsed: float) -> float:
     delta = current - previous
@@ -44,14 +54,15 @@ class NetworkCollector:
         metrics: list[NetworkMetrics] = []
         if elapsed > 0:
             for nic, cur in sorted(counters.items()):
-                if nic.startswith(self._ignored):
+                name = clean_interface_name(nic)
+                if name.startswith(self._ignored):
                     continue
                 prev = self._previous.get(nic)
                 if prev is None:
                     continue
                 metrics.append(
                     NetworkMetrics(
-                        interface=nic,
+                        interface=name,
                         bytes_sent_per_sec=_rate(cur.bytes_sent, prev.bytes_sent, elapsed),
                         bytes_recv_per_sec=_rate(cur.bytes_recv, prev.bytes_recv, elapsed),
                         packets_sent_per_sec=_rate(cur.packets_sent, prev.packets_sent, elapsed),

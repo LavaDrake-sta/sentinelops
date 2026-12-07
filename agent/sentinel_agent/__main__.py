@@ -51,7 +51,10 @@ def run_once(collection: CollectionConfig) -> int:
     collector = SnapshotCollector(collection)
     time.sleep(1)
     batch = MetricsBatch(agent=build_agent_info(), snapshots=[collector.collect()])
-    print(batch.model_dump_json(indent=2))
+    # Write UTF-8 bytes: print() would use the console code page on Windows (e.g. cp1255),
+    # which produces invalid JSON once a name contains non-ASCII text.
+    sys.stdout.buffer.write(batch.model_dump_json(indent=2).encode("utf-8") + b"\n")
+    sys.stdout.flush()
     return 0
 
 

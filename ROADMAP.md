@@ -29,9 +29,9 @@ after its checks pass on a real machine.
 - [x] Bounded buffer: oldest dropped when full, survives API outages
 - [x] Single-threaded scheduler loop with graceful shutdown (SIGTERM)
 - [x] Hardened systemd unit, example config, install guide
-- [x] 58 unit tests; CI on Ubuntu and Windows
+- [x] 63 unit tests; CI on Ubuntu and Windows
 - [x] `--once` dry run prints a real snapshot
-- [ ] Verified on Windows (dev machine)
+- [x] Verified on Windows 11 (dev machine): found and fixed 2 platform bugs
 - [ ] Verified on an Ubuntu VM as a systemd service (full end-to-end after Phase 5)
 
 ## ⬜ Phase 4 — Data model and PostgreSQL schema

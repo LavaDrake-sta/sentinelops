@@ -26,9 +26,9 @@ class MemoryMetrics(BaseModel):
     used_bytes: int = Field(ge=0)
     available_bytes: int = Field(ge=0)
     percent: float = Field(ge=0)
-    swap_total_bytes: int = Field(ge=0)
-    swap_used_bytes: int = Field(ge=0)
-    swap_percent: float = Field(ge=0)
+    swap_total_bytes: int | None = Field(default=None, ge=0)
+    swap_used_bytes: int | None = Field(default=None, ge=0)
+    swap_percent: float | None = Field(default=None, ge=0)
 
 
 class DiskMetrics(BaseModel):
