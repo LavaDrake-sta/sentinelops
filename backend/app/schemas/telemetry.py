@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import LogLevel, LogSource
 from app.schemas.agent_api import CpuIn, DiskIn, MemoryIn, NetworkIn, ProcessIn, ServiceIn
@@ -57,7 +57,9 @@ class LogEntryRead(ORMModel):
 
 class LogPage(BaseModel):
     items: list[LogEntryRead]
-    next_before_id: int | None
+    next_cursor: str | None = Field(
+        description="Pass as `cursor` to get the next (older) page; null on the last page."
+    )
 
 
 class StatusCounts(BaseModel):
@@ -81,3 +83,13 @@ class FleetSummary(BaseModel):
     servers: StatusCounts
     active_alerts: int
     groups: list[GroupHealth]
+
+
+class ServerVitals(BaseModel):
+    """The few numbers the fleet board shows for every server."""
+
+    server_id: uuid.UUID
+    collected_at: datetime
+    cpu_percent: float | None
+    memory_percent: float | None
+    disk_max_percent: float | None

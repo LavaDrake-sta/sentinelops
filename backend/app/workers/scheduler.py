@@ -11,9 +11,10 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.realtime.hub import Hub
 from app.services.monitoring import mark_offline_servers, purge_old_data
 
 logger = logging.getLogger(__name__)
@@ -27,15 +28,26 @@ Job = Callable[[AsyncSession], Awaitable[object]]
 async def run_locked(
     sessionmaker: async_sessionmaker[AsyncSession], lock_id: int, job: Job
 ) -> bool:
-    async with sessionmaker() as session:
-        got_lock = await session.scalar(text("SELECT pg_try_advisory_lock(:id)"), {"id": lock_id})
+    """Run `job` only if no other process holds `lock_id`.
+
+    The advisory lock belongs to one *connection*, so it is taken on a connection held
+    for the whole run. The job gets its own session: it may commit freely, which hands
+    its connection back to the pool. (Taking the lock through the job's session broke
+    exactly there - the unlock could run on another pooled connection and the lock
+    stayed held forever, silently stopping the job.)
+    """
+    engine: AsyncEngine = sessionmaker.kw["bind"]
+    async with engine.connect() as lock_conn:
+        got_lock = await lock_conn.scalar(text("SELECT pg_try_advisory_lock(:id)"), {"id": lock_id})
+        await lock_conn.commit()
         if not got_lock:
             return False
         try:
-            await job(session)
+            async with sessionmaker() as session:
+                await job(session)
         finally:
-            await session.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": lock_id})
-            await session.commit()
+            await lock_conn.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": lock_id})
+            await lock_conn.commit()
     return True
 
 
@@ -49,9 +61,12 @@ async def _every(interval: float, name: str, run: Callable[[], Awaitable[object]
 
 
 class Scheduler:
-    def __init__(self, settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]):
+    def __init__(
+        self, settings: Settings, sessionmaker: async_sessionmaker[AsyncSession], hub: Hub
+    ) -> None:
         self._settings = settings
         self._sessionmaker = sessionmaker
+        self._hub = hub
         self._tasks: list[asyncio.Task[None]] = []
 
     def start(self) -> None:
@@ -59,11 +74,14 @@ class Scheduler:
         timeout = timedelta(seconds=s.heartbeat_timeout_seconds)
 
         async def heartbeat() -> None:
-            await run_locked(
-                self._sessionmaker,
-                HEARTBEAT_LOCK_ID,
-                lambda session: mark_offline_servers(session, silent_for=timeout),
-            )
+            changed: list[str] = []
+
+            async def job(session: AsyncSession) -> None:
+                changed.extend(await mark_offline_servers(session, silent_for=timeout))
+
+            await run_locked(self._sessionmaker, HEARTBEAT_LOCK_ID, job)
+            if changed:
+                await self._hub.publish({"type": "fleet.changed"})
 
         async def retention() -> None:
             await run_locked(

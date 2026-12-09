@@ -8,6 +8,7 @@ skipped with ON CONFLICT DO NOTHING, so a retry is always safe.
 
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -87,9 +88,16 @@ async def _verify_identity(session: AsyncSession, agent: Agent, info: AgentInfoI
         )
 
 
+@dataclass(frozen=True)
+class MetricsOutcome:
+    result: IngestResult
+    server_id: uuid.UUID
+    status_changed: bool
+
+
 async def ingest_metrics(
     session: AsyncSession, agent: Agent, batch: MetricsBatchIn, ip: str | None
-) -> IngestResult:
+) -> MetricsOutcome:
     await _verify_identity(session, agent, batch.agent)
     server_id = agent.server_id
     accepted = 0
@@ -144,13 +152,19 @@ async def ingest_metrics(
             last_ip=ip,
         )
     )
-    await session.execute(
+    revived = await session.execute(
         update(Server)
         .where(Server.id == server_id, Server.status.in_(_REVIVED_STATUSES))
         .values(status=ServerStatus.HEALTHY)
+        .returning(Server.id)
     )
+    status_changed = revived.first() is not None
     await session.commit()
-    return IngestResult(accepted=accepted, duplicates=len(batch.snapshots) - accepted)
+    return MetricsOutcome(
+        result=IngestResult(accepted=accepted, duplicates=len(batch.snapshots) - accepted),
+        server_id=server_id,
+        status_changed=status_changed,
+    )
 
 
 async def ingest_logs(session: AsyncSession, agent: Agent, batch: LogBatchIn) -> IngestResult:

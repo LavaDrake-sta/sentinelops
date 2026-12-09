@@ -1,0 +1,182 @@
+/** Mirrors the backend response models (app/schemas). */
+
+export type ServerStatus = "pending" | "healthy" | "warning" | "critical" | "offline";
+export type Environment = "production" | "staging" | "development";
+export type LogLevel = "warning" | "error" | "critical";
+export type LogSource = "journald" | "file" | "agent";
+export type TimeRange = "1h" | "6h" | "24h" | "7d";
+export type SeriesMetric = "cpu" | "memory" | "disk" | "network";
+
+export interface AgentSummary {
+  id: string;
+  token_prefix: string;
+  hostname: string | null;
+  agent_version: string | null;
+  platform: string | null;
+  platform_release: string | null;
+  last_seen_at: string | null;
+}
+
+export interface GroupSummary {
+  id: string;
+  name: string;
+}
+
+export interface Server {
+  id: string;
+  name: string;
+  description: string | null;
+  group: GroupSummary | null;
+  environment: Environment;
+  labels: Record<string, string>;
+  status: ServerStatus;
+  recovery_enabled: boolean;
+  agent: AgentSummary | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ServerGroup {
+  id: string;
+  name: string;
+  description: string | null;
+  min_healthy_servers: number | null;
+  server_count: number;
+}
+
+export interface StatusCounts {
+  total: number;
+  pending: number;
+  healthy: number;
+  warning: number;
+  critical: number;
+  offline: number;
+}
+
+export interface GroupHealth {
+  id: string;
+  name: string;
+  min_healthy_servers: number | null;
+  servers: StatusCounts;
+  degraded: boolean;
+}
+
+export interface FleetSummary {
+  servers: StatusCounts;
+  active_alerts: number;
+  groups: GroupHealth[];
+}
+
+export interface ServerVitals {
+  server_id: string;
+  collected_at: string;
+  cpu_percent: number | null;
+  memory_percent: number | null;
+  disk_max_percent: number | null;
+}
+
+export interface Cpu {
+  percent: number;
+  per_core: number[];
+  core_count: number;
+  load_1m: number | null;
+  load_5m: number | null;
+  load_15m: number | null;
+}
+
+export interface Memory {
+  total_bytes: number;
+  used_bytes: number;
+  available_bytes: number;
+  percent: number;
+  swap_total_bytes: number | null;
+  swap_used_bytes: number | null;
+  swap_percent: number | null;
+}
+
+export interface Disk {
+  mountpoint: string;
+  device: string;
+  fstype: string;
+  total_bytes: number;
+  used_bytes: number;
+  free_bytes: number;
+  percent: number;
+}
+
+export interface NetworkInterface {
+  interface: string;
+  bytes_sent_per_sec: number;
+  bytes_recv_per_sec: number;
+}
+
+export interface ProcessInfo {
+  name: string;
+  running: boolean;
+  instance_count: number;
+  cpu_percent: number;
+  memory_rss_bytes: number;
+}
+
+export interface ServiceInfo {
+  name: string;
+  load_state: string;
+  active_state: string;
+  sub_state: string;
+}
+
+export interface LatestState {
+  collected_at: string | null;
+  uptime_seconds: number | null;
+  cpu: Cpu | null;
+  memory: Memory | null;
+  disks: Disk[];
+  network: NetworkInterface[];
+  processes: ProcessInfo[];
+  services: ServiceInfo[];
+  collector_errors: string[];
+}
+
+export interface Point {
+  t: string;
+  v: number;
+}
+
+export interface TimeSeries {
+  metric: SeriesMetric;
+  range: TimeRange;
+  bucket_seconds: number;
+  unit: "percent" | "bytes_per_second";
+  series: { name: string; points: Point[] }[];
+}
+
+export interface LogEntry {
+  id: number;
+  source: LogSource;
+  source_name: string;
+  level: LogLevel;
+  message: string;
+  logged_at: string;
+}
+
+export interface LogPage {
+  items: LogEntry[];
+  next_cursor: string | null;
+}
+
+export interface AgentToken {
+  token: string;
+  token_prefix: string;
+  install_command: string;
+}
+
+export interface ApiErrorBody {
+  error?: { code: string; message: string; details?: unknown };
+}

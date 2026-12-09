@@ -27,6 +27,11 @@ class AppError(Exception):
         self.details = details
 
 
+class BadRequestError(AppError):
+    status_code = 400
+    code = "bad_request"
+
+
 class NotFoundError(AppError):
     status_code = 404
     code = "not_found"

@@ -1,5 +1,7 @@
 /** Thin fetch wrapper. All API calls go through here so errors are handled uniformly. */
 
+import type { ApiErrorBody } from "./types";
+
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -10,16 +12,40 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
   }
+
+  /** The human-readable message from the API's error envelope, if there is one. */
+  get detail(): string {
+    const error = (this.body as ApiErrorBody | null)?.error;
+    return error?.message ?? this.message;
+  }
 }
 
-export async function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
-    headers: { Accept: "application/json", ...init?.headers },
+    method,
+    headers: {
+      Accept: "application/json",
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...init?.headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const body: unknown = await response.json().catch(() => null);
+  const parsed: unknown = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
-    throw new ApiError(response.status, `GET ${path} failed with ${response.status}`, body);
+    throw new ApiError(response.status, `${method} ${path} failed with ${response.status}`, parsed);
   }
-  return body as T;
+  return parsed as T;
+}
+
+export function apiGet<T>(path: string, init?: RequestInit): Promise<T> {
+  return request<T>("GET", path, undefined, init);
+}
+
+export function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>("POST", path, body ?? {});
+}
+
+export function apiDelete(path: string): Promise<null> {
+  return request<null>("DELETE", path);
 }

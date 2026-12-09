@@ -1,13 +1,14 @@
 """Queries behind the dashboard."""
 
+import base64
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Select, and_, func, literal_column, select, text
+from sqlalchemy import Select, and_, func, literal, literal_column, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import BadRequestError, NotFoundError
 from app.models.alerts import Alert
 from app.models.enums import AlertStatus, LogLevel, LogSource
 from app.models.logs import LogEntry
@@ -31,6 +32,7 @@ from app.schemas.telemetry import (
     Point,
     Series,
     SeriesMetric,
+    ServerVitals,
     StatusCounts,
     TimeRange,
     TimeSeries,
@@ -174,6 +176,26 @@ async def time_series(
 # ---------------------------------------------------------------- logs
 
 
+def encode_log_cursor(logged_at: datetime, entry_id: int) -> str:
+    raw = f"{logged_at.isoformat()}|{entry_id}".encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_log_cursor(cursor: str) -> tuple[datetime, int]:
+    """Opaque to clients; anything that does not decode is a 400, not a 500."""
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
+        at, entry_id = raw.rsplit("|", 1)
+        parsed = datetime.fromisoformat(at)
+        if parsed.tzinfo is None:
+            raise ValueError("naive timestamp")
+        return parsed, int(entry_id)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise BadRequestError(
+            "The logs cursor is not valid. Start again from the first page."
+        ) from exc
+
+
 async def server_logs(
     session: AsyncSession,
     server_id: uuid.UUID,
@@ -181,11 +203,16 @@ async def server_logs(
     min_level: LogLevel | None,
     source: LogSource | None,
     search: str | None,
-    before_id: int | None,
+    cursor: str | None,
     limit: int,
 ) -> LogPage:
-    """Newest first, keyset-paginated: `before_id` instead of OFFSET, so page N costs the
-    same as page 1 and new lines arriving meanwhile do not shift the pages."""
+    """Newest first by the time the line was logged, keyset-paginated.
+
+    The cursor is the (logged_at, id) of the last line on the previous page, so page N
+    costs the same as page 1 and lines arriving meanwhile do not shift the pages. `id`
+    only breaks ties: arrival order is not log order (an agent that was offline ships
+    old lines late, and journald and files are read separately).
+    """
     await _require_server(session, server_id)
     conditions = [LogEntry.server_id == server_id]
     if min_level is not None:
@@ -198,17 +225,25 @@ async def server_logs(
                 func.websearch_to_tsquery(literal_column("'simple'"), search)
             )
         )
-    if before_id is not None:
-        conditions.append(LogEntry.id < before_id)
+    if cursor is not None:
+        at, last_id = decode_log_cursor(cursor)
+        conditions.append(
+            tuple_(LogEntry.logged_at, LogEntry.id) < tuple_(literal(at), literal(last_id))
+        )
     result = await session.scalars(
-        select(LogEntry).where(and_(*conditions)).order_by(LogEntry.id.desc()).limit(limit + 1)
+        select(LogEntry)
+        .where(and_(*conditions))
+        .order_by(LogEntry.logged_at.desc(), LogEntry.id.desc())
+        .limit(limit + 1)
     )
     rows = list(result.all())
     has_more = len(rows) > limit
     rows = rows[:limit]
     return LogPage(
         items=[LogEntryRead.model_validate(r) for r in rows],
-        next_before_id=rows[-1].id if has_more and rows else None,
+        next_cursor=encode_log_cursor(rows[-1].logged_at, rows[-1].id)
+        if has_more and rows
+        else None,
     )
 
 
@@ -258,3 +293,45 @@ async def fleet_summary(session: AsyncSession) -> FleetSummary:
         active_alerts=int(active_alerts or 0),
         groups=groups,
     )
+
+
+async def fleet_vitals(session: AsyncSession) -> list[ServerVitals]:
+    """Latest CPU / memory / fullest disk of every server in one query.
+
+    DISTINCT ON (server_id) ... ORDER BY server_id, collected_at DESC picks each server's
+    newest snapshot, served by the (server_id, collected_at) unique index.
+    """
+    latest = (
+        select(MetricSnapshot.id, MetricSnapshot.server_id, MetricSnapshot.collected_at)
+        .distinct(MetricSnapshot.server_id)
+        .order_by(MetricSnapshot.server_id, MetricSnapshot.collected_at.desc())
+        .subquery()
+    )
+    disk_max = (
+        select(DiskMetric.snapshot_id, func.max(DiskMetric.percent).label("pct"))
+        .group_by(DiskMetric.snapshot_id)
+        .subquery()
+    )
+    rows = await session.execute(
+        select(
+            latest.c.server_id,
+            latest.c.collected_at,
+            CpuMetric.percent,
+            MemoryMetric.percent,
+            disk_max.c.pct,
+        )
+        .select_from(latest)
+        .outerjoin(CpuMetric, CpuMetric.snapshot_id == latest.c.id)
+        .outerjoin(MemoryMetric, MemoryMetric.snapshot_id == latest.c.id)
+        .outerjoin(disk_max, disk_max.c.snapshot_id == latest.c.id)
+    )
+    return [
+        ServerVitals(
+            server_id=server_id,
+            collected_at=collected_at,
+            cpu_percent=cpu,
+            memory_percent=mem,
+            disk_max_percent=disk,
+        )
+        for server_id, collected_at, cpu, mem, disk in rows.all()
+    ]
