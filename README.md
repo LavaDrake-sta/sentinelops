@@ -7,7 +7,7 @@ platform stores history, detects problems and raises alerts. Authorized operator
 fix common failures — such as a crashed service — from the dashboard, through a locked-down,
 audited command channel instead of an SSH session.
 
-> **Status:** Phase 2 of 11 — platform skeleton is running. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 4 of 11: data model and server management API. See [ROADMAP.md](ROADMAP.md).
 
 ---
 
@@ -96,7 +96,7 @@ flowchart LR
 - **Command channel by polling.** Every connection is outbound from the agent
   ([ADR-0003](docs/adr/0003-command-channel-polling.md)).
 
-More detail: [docs/architecture.md](docs/architecture.md)
+More detail: [docs/architecture.md](docs/architecture.md) · Database and ERD: [docs/database.md](docs/database.md)
 
 ## Tech stack
 

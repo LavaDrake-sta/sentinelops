@@ -20,7 +20,7 @@ after its checks pass on a real machine.
 - [x] Verified locally: Alembic connects to PostgreSQL
 - [x] CI green on GitHub: mypy, integration test against real PostgreSQL, image builds, full-stack smoke test
 
-## 🟡 Phase 3 — Monitoring agent
+## ✅ Phase 3 — Monitoring agent
 - [x] Agent package, YAML config with env overrides, token file support
 - [x] Collectors: CPU, memory, disk, network, uptime, processes, systemd units
 - [x] Wire schema (`MetricsBatch` v1) with per-snapshot timestamps for idempotent ingestion
@@ -30,38 +30,52 @@ after its checks pass on a real machine.
 - [x] Single-threaded scheduler loop with graceful shutdown (SIGTERM)
 - [x] Hardened systemd unit, example config, install guide
 - [x] 63 unit tests; CI on Ubuntu and Windows
-- [x] `--once` dry run prints a real snapshot
 - [x] Verified on Windows 11 (dev machine): found and fixed 2 platform bugs
-- [ ] Verified on an Ubuntu VM as a systemd service (full end-to-end after Phase 5)
 
-## ⬜ Phase 4 — Data model and PostgreSQL schema
-- [ ] Models: users, servers, agents, cpu/memory/disk/network metrics, service status
-- [ ] Models: alert rules, alerts, recovery catalog, recovery actions, audit logs
-- [ ] Indexes, constraints, partial unique index for alert dedup
-- [ ] First Alembic migration
-- [ ] ERD in `docs/`
-- [ ] Server CRUD API
+## 🟡 Phase 4 — Data model and PostgreSQL schema
+- [x] 19 tables: users, server groups, servers, agents, enrollment tokens, 7 metric tables,
+      log entries, alert rules, alerts, recovery catalog/targets/actions, audit logs
+- [x] Server groups, environments and JSONB labels for multi-server fleets
+- [x] One active agent per server and per machine — enforced by partial unique indexes
+- [x] Idempotent ingestion keys for metrics and logs
+- [x] Alert dedup by partial unique index; rule scope and completeness CHECKs
+- [x] Append-only audit log (trigger)
+- [x] First Alembic migration, verified up/down/up; `alembic check` in CI
+- [x] ERD and design notes: [docs/database.md](docs/database.md), ADR-0006
+- [x] Server and server-group CRUD API with filters (group, environment, status, labels, name)
+- [x] 45 backend tests, 30 of them integration tests against real PostgreSQL
 
-## ⬜ Phase 5 — Metrics ingestion and storage
-- [ ] Agent registration and token issuance (hashed at rest)
-- [ ] `POST /api/agent/v1/metrics` with validation
-- [ ] Heartbeat (`last_seen_at`)
-- [ ] History queries with time-bucket downsampling
-- [ ] Retention job
-- [ ] End-to-end: agent → API → DB
+## ⬜ Phase 5 — Ingestion, onboarding and logs
+- [ ] Register a server → per-server agent token (shown once, stored hashed)
+- [ ] Join tokens for groups: self-enrollment with expiry and use limit
+- [ ] `install.sh`: one-line agent install on a new server
+- [ ] `POST /api/agent/v1/metrics` with validation and idempotent storage
+- [ ] Heartbeat (`last_seen_at`), server status pending → healthy / offline
+- [ ] Agent: stable machine id + single-instance lock; API rejects duplicated agents
+      and raises a `system` alert
+- [ ] Agent: log shipping — journald, application log files (rotation-aware), own logs;
+      warnings and errors only
+- [ ] `POST /api/agent/v1/logs` with dedup
+- [ ] History queries with time-bucket downsampling; log search
+- [ ] Retention job for metrics and logs
+- [ ] End-to-end: agent on Adi's machine → API → DB
 
 ## ⬜ Phase 6 — Dashboard
-- [ ] Overview page: server counts by status, active alerts
-- [ ] Server details: CPU, RAM, disk, network charts, services, uptime
+- [ ] Fleet overview: servers by status, grouped by application; active alerts
+- [ ] Server page: CPU, RAM, disk, network charts; processes; services; uptime
+- [ ] Server page: **logs tab** with level filter and search
+- [ ] "Add server" wizard: copy install command, wait for first contact
+- [ ] Groups page: health of each application across its servers
 - [ ] WebSocket live updates
 - [ ] Component tests
 
 ## ⬜ Phase 7 — Alert engine
-- [ ] Rule evaluator loop (threshold + duration)
-- [ ] Heartbeat-missing and service-down rules
-- [ ] Dedup, cooldown, lifecycle: open → acknowledged → resolved
-- [ ] Recovery notifications
-- [ ] Alerts UI: active list, history, ack/resolve, threshold editing
+- [ ] Threshold rules with duration (CPU > 90% for 5 min, disk > 90%, …)
+- [ ] Heartbeat missing, service down, process down, error-log rate
+- [ ] Group rules: fewer than N healthy servers
+- [ ] **Anomaly detection**: per-server baselines by hour of week, z-score rules
+- [ ] Dedup, cooldown, lifecycle: open → acknowledged → resolved; recovery notifications
+- [ ] Alerts UI: active list, history, ack/resolve, rule editing
 - [ ] Engine tests with realistic scenarios
 
 ## ⬜ Phase 8 — Authentication and security
@@ -73,13 +87,14 @@ after its checks pass on a real machine.
 - [ ] TLS via reverse proxy
 
 ## ⬜ Phase 9 — Controlled recovery
-- [ ] Recovery catalog (allowlist) and per-server enablement (off by default)
+- [ ] Per-server allowlist of actions and targets; off by default
 - [ ] Command queue with TTL and exactly-once dispatch (`SKIP LOCKED`)
 - [ ] Agent-side local allowlist and least-privilege executor
 - [ ] Confirmation flow in the UI
 - [ ] Demo: stop nginx on a VM → alert → restart from dashboard → audit entry
 
 ## ⬜ Phase 10 — Testing, Docker, CI/CD, documentation
+- [ ] Multi-server demo: Compose profile with several simulated agents
 - [ ] Coverage report
 - [ ] Screenshots and demo scenarios
 - [ ] API documentation
