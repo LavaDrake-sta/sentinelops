@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # Public URL agents use to reach this API (put into install commands).
     # Defaults to the URL of the incoming request when unset.
     public_api_url: str | None = None
+
+    @field_validator("public_api_url", mode="before")
+    @classmethod
+    def _empty_is_none(cls, value: object) -> object:
+        return value or None  # PUBLIC_API_URL="" from Compose means "not set"
+
     # pip-installable source of the agent, used by install.sh.
     agent_install_source: str = (
         "git+https://github.com/LavaDrake-sta/sentinelops.git#subdirectory=agent"

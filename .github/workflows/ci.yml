@@ -84,6 +84,20 @@ jobs:
       - name: Dry run (real snapshot of the CI runner)
         run: python -m sentinel_agent --once
 
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform format
+        run: terraform -chdir=infra/aws fmt -check -recursive
+      - name: Terraform validate
+        run: |
+          terraform -chdir=infra/aws init -backend=false -input=false
+          terraform -chdir=infra/aws validate
+      - name: Shellcheck the agent installer
+        run: shellcheck backend/app/assets/install.sh
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

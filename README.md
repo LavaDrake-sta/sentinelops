@@ -126,6 +126,13 @@ docker compose up --build
 | http://localhost:8000/api/health | Liveness |
 | http://localhost:8000/api/ready | Readiness (checks DB) |
 
+## Deploy to AWS
+
+[`infra/aws`](infra/aws) contains Terraform for a real deployment in `il-central-1`: a control
+plane (HTTPS via Caddy and Let's Encrypt) and two monitored web servers that self-enroll
+with a join token from Parameter Store. There is no SSH (SSM Session Manager), IMDSv2 is
+required, and a budget alert is included. See [infra/aws/README.md](infra/aws/README.md).
+
 ## Local development
 
 ```bash
@@ -178,7 +185,8 @@ smoke-tests the full stack.
 agent/       Monitoring agent (Phase 3)
 backend/     FastAPI app: api/ core/ db/ models/ schemas/, Alembic migrations, tests
 frontend/    React SPA and the nginx config for the production image
-docs/        Architecture overview and ADRs
+infra/aws/   Terraform: VPC, EC2, IAM, Parameter Store, budget
+docs/        Architecture overview, database ERD and ADRs
 ```
 
 ## Production vs. portfolio scope
