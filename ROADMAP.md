@@ -61,14 +61,19 @@ after its checks pass on a real machine.
 - [x] End-to-end run: real agent → real API → PostgreSQL (enroll, metrics, logs, offline detection)
 - [ ] On AWS: control plane + 2 monitored servers, provisioned with Terraform
 
-## ⬜ Phase 6 — Dashboard
-- [ ] Fleet overview: servers by status, grouped by application; active alerts
-- [ ] Server page: CPU, RAM, disk, network charts; processes; services; uptime
-- [ ] Server page: **logs tab** with level filter and search
-- [ ] "Add server" wizard: copy install command, wait for first contact
-- [ ] Groups page: health of each application across its servers
-- [ ] WebSocket live updates
-- [ ] Component tests
+## ✅ Phase 6 — Dashboard
+- [x] Fleet overview: servers as status lamps, grouped by application, with group health
+      ("2 of 3 healthy. Needs at least 2.") — active alerts count arrives with Phase 7
+- [x] Server page: CPU, RAM, disk, network charts (1h/6h/24h/7d); disks, processes, services; uptime
+- [x] Server page: **logs tab** with level, source and full-text filters; newest first by log time,
+      cursor paging on (logged_at, id)
+- [x] "Add server" wizard: create, copy the one-line install command, wait for first contact
+- [x] Group health on the fleet page (a separate groups page was not needed)
+- [x] WebSocket live updates (`/api/v1/live`): events invalidate exactly the affected queries
+- [x] Component tests: 21 frontend tests; 78 backend tests
+- [x] `scripts/seed_demo.py`: a realistic demo fleet through the real agent API
+- [x] Visual check of every page against real data, desktop and mobile; found and fixed a
+      heartbeat bug (advisory lock leaked across pooled connections, so servers never went offline)
 
 ## ⬜ Phase 7 — Alert engine
 - [ ] Threshold rules with duration (CPU > 90% for 5 min, disk > 90%, …)
