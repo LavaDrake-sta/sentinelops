@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.realtime.hub import Hub
 from app.services.monitoring import mark_offline_servers, purge_old_data
 
 logger = logging.getLogger(__name__)
@@ -49,9 +50,12 @@ async def _every(interval: float, name: str, run: Callable[[], Awaitable[object]
 
 
 class Scheduler:
-    def __init__(self, settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]):
+    def __init__(
+        self, settings: Settings, sessionmaker: async_sessionmaker[AsyncSession], hub: Hub
+    ) -> None:
         self._settings = settings
         self._sessionmaker = sessionmaker
+        self._hub = hub
         self._tasks: list[asyncio.Task[None]] = []
 
     def start(self) -> None:
@@ -59,11 +63,14 @@ class Scheduler:
         timeout = timedelta(seconds=s.heartbeat_timeout_seconds)
 
         async def heartbeat() -> None:
-            await run_locked(
-                self._sessionmaker,
-                HEARTBEAT_LOCK_ID,
-                lambda session: mark_offline_servers(session, silent_for=timeout),
-            )
+            changed: list[str] = []
+
+            async def job(session: AsyncSession) -> None:
+                changed.extend(await mark_offline_servers(session, silent_for=timeout))
+
+            await run_locked(self._sessionmaker, HEARTBEAT_LOCK_ID, job)
+            if changed:
+                await self._hub.publish({"type": "fleet.changed"})
 
         async def retention() -> None:
             await run_locked(

@@ -7,7 +7,7 @@ route here will require at least `viewer` to read and `admin` to change.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError
@@ -30,6 +30,10 @@ router = APIRouter(prefix="/v1", tags=["servers"])
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 
+async def fleet_changed(request: Request) -> None:
+    await request.app.state.hub.publish({"type": "fleet.changed"})
+
+
 class InvalidFilterError(AppError):
     status_code = 422
     code = "validation_error"
@@ -44,8 +48,12 @@ async def list_groups(session: Session) -> list[ServerGroupRead]:
 
 
 @router.post("/server-groups", response_model=ServerGroupRead, status_code=status.HTTP_201_CREATED)
-async def create_group(data: ServerGroupCreate, session: Session) -> ServerGroupRead:
-    return await ServerGroupService(session).create(data)
+async def create_group(
+    data: ServerGroupCreate, session: Session, request: Request
+) -> ServerGroupRead:
+    group = await ServerGroupService(session).create(data)
+    await fleet_changed(request)
+    return group
 
 
 @router.get("/server-groups/{group_id}", response_model=ServerGroupRead)
@@ -61,8 +69,9 @@ async def update_group(
 
 
 @router.delete("/server-groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_group(group_id: uuid.UUID, session: Session) -> None:
+async def delete_group(group_id: uuid.UUID, session: Session, request: Request) -> None:
     await ServerGroupService(session).delete(group_id)
+    await fleet_changed(request)
 
 
 # ---------------------------------------------------------------- servers
@@ -91,8 +100,10 @@ async def list_servers(
 
 
 @router.post("/servers", response_model=ServerRead, status_code=status.HTTP_201_CREATED)
-async def create_server(data: ServerCreate, session: Session) -> ServerRead:
-    return await ServerService(session).create(data)
+async def create_server(data: ServerCreate, session: Session, request: Request) -> ServerRead:
+    server = await ServerService(session).create(data)
+    await fleet_changed(request)
+    return server
 
 
 @router.get("/servers/{server_id}", response_model=ServerRead)
@@ -101,10 +112,15 @@ async def get_server(server_id: uuid.UUID, session: Session) -> ServerRead:
 
 
 @router.patch("/servers/{server_id}", response_model=ServerRead)
-async def update_server(server_id: uuid.UUID, data: ServerUpdate, session: Session) -> ServerRead:
-    return await ServerService(session).update(server_id, data)
+async def update_server(
+    server_id: uuid.UUID, data: ServerUpdate, session: Session, request: Request
+) -> ServerRead:
+    server = await ServerService(session).update(server_id, data)
+    await fleet_changed(request)
+    return server
 
 
 @router.delete("/servers/{server_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_server(server_id: uuid.UUID, session: Session) -> None:
+async def delete_server(server_id: uuid.UUID, session: Session, request: Request) -> None:
     await ServerService(session).delete(server_id)
+    await fleet_changed(request)

@@ -13,6 +13,7 @@ from app.schemas.telemetry import (
     LatestState,
     LogPage,
     SeriesMetric,
+    ServerVitals,
     TimeRange,
     TimeSeries,
 )
@@ -26,6 +27,11 @@ Session = Annotated[AsyncSession, Depends(get_session)]
 @router.get("/fleet/summary", response_model=FleetSummary)
 async def get_fleet_summary(session: Session) -> FleetSummary:
     return await telemetry.fleet_summary(session)
+
+
+@router.get("/fleet/vitals", response_model=list[ServerVitals])
+async def get_fleet_vitals(session: Session) -> list[ServerVitals]:
+    return await telemetry.fleet_vitals(session)
 
 
 @router.get("/servers/{server_id}/latest", response_model=LatestState)

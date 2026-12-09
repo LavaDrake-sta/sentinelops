@@ -1,1 +1,47 @@
 @import "tailwindcss";
+
+/*
+  SentinelOps design tokens.
+  Light "operations paper": calm cool greys and deep navy ink. Colour is reserved for
+  server status only, so the eye goes straight to whatever is not healthy.
+*/
+@theme {
+  --font-sans: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: #eef1f4;
+  --color-surface: #ffffff;
+  --color-ink: #142033;
+  --color-muted: #5b6b80;
+  --color-rule: #d5dce4;
+  --color-focus: #2f5fd0;
+
+  --color-healthy: #1f8a5b;
+  --color-warning: #c98a0b;
+  --color-critical: #c2362b;
+  --color-offline: #6b7280;
+  --color-pending: #3d6fd9;
+}
+
+@layer base {
+  html {
+    font-feature-settings: "tnum" 1; /* aligned digits in every table and readout */
+  }
+  body {
+    @apply bg-paper text-ink antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+/* The one deliberate motion: a critical lamp breathes, so it is found first. */
+@keyframes lamp-alert {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-critical) 55%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-critical) 0%, transparent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lamp-alert {
+    animation: lamp-alert 1.6s ease-in-out infinite;
+  }
+}

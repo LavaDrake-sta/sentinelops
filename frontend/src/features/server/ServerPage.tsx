@@ -1,0 +1,159 @@
+import { useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+
+import { useLatest, useSeries, useServer } from "../../api/queries";
+import type { TimeRange } from "../../api/types";
+import { StatusLamp } from "../../components/StatusLamp";
+import { formatAgo, formatBytes, formatUptime } from "../../lib/format";
+import { LogsPanel } from "./LogsPanel";
+import { MetricChart } from "./MetricChart";
+import { DisksTable, ProcessesTable, ServicesTable } from "./ResourceTables";
+
+const RANGES: { value: TimeRange; label: string }[] = [
+  { value: "1h", label: "1 hour" },
+  { value: "6h", label: "6 hours" },
+  { value: "24h", label: "24 hours" },
+  { value: "7d", label: "7 days" },
+];
+
+function Fact({ term, children }: { term: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-xs text-muted">{term}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function Metrics({ serverId }: { serverId: string }) {
+  const [range, setRange] = useState<TimeRange>("1h");
+  const latest = useLatest(serverId);
+  const cpu = useSeries(serverId, "cpu", range);
+  const memory = useSeries(serverId, "memory", range);
+  const disk = useSeries(serverId, "disk", range);
+  const network = useSeries(serverId, "network", range);
+  const now = latest.data;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="radiogroup" aria-label="Time range" className="inline-flex rounded-md border border-rule bg-surface p-0.5">
+          {RANGES.map((r) => (
+            <button
+              key={r.value}
+              type="button"
+              role="radio"
+              aria-checked={range === r.value}
+              onClick={() => setRange(r.value)}
+              className={`rounded px-3 py-1.5 text-sm ${range === r.value ? "bg-ink text-paper" : "text-muted hover:text-ink"}`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        {now?.cpu && now.memory && (
+          <p className="text-sm text-muted">
+            Now: CPU {Math.round(now.cpu.percent)}% of {now.cpu.core_count} cores, memory{" "}
+            {formatBytes(now.memory.used_bytes)} of {formatBytes(now.memory.total_bytes)}
+            {now.cpu.load_1m !== null && `, load ${now.cpu.load_1m.toFixed(2)}`}.
+          </p>
+        )}
+      </div>
+
+      {now && now.collector_errors.length > 0 && (
+        <p role="status" className="rounded-md border border-warning bg-surface p-3 text-sm">
+          The agent could not read: {now.collector_errors.join(", ")}. The rest of the data is current.
+        </p>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <MetricChart title="CPU" data={cpu.data} loading={cpu.isPending} />
+        <MetricChart title="Memory" data={memory.data} loading={memory.isPending} />
+        <MetricChart title="Disk usage" data={disk.data} loading={disk.isPending} />
+        <MetricChart title="Network" data={network.data} loading={network.isPending} />
+      </div>
+
+      {now && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="lg:col-span-2">
+            <DisksTable disks={now.disks} />
+          </div>
+          <ServicesTable services={now.services} />
+          <ProcessesTable processes={now.processes} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ServerPage() {
+  const { serverId = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "logs" ? "logs" : "metrics";
+  const server = useServer(serverId);
+  const latest = useLatest(serverId);
+
+  if (server.isPending) return <p className="text-muted">Loading server…</p>;
+  if (server.isError) {
+    return (
+      <div className="flex flex-col gap-3">
+        <p role="alert">This server does not exist, or it was deleted.</p>
+        <Link to="/" className="underline">Back to the fleet</Link>
+      </div>
+    );
+  }
+
+  const s = server.data;
+  const labels = Object.entries(s.labels);
+
+  return (
+    <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-4">
+        <Link to="/" className="self-start text-sm text-muted hover:text-ink">Fleet</Link>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="text-3xl font-bold tracking-tight">{s.name}</h1>
+          <span className="inline-flex items-center gap-2 rounded-full border border-rule bg-surface px-3 py-1 text-sm">
+            <StatusLamp status={s.status} withLabel />
+          </span>
+        </div>
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+          <Fact term="Group">{s.group?.name ?? "None"}</Fact>
+          <Fact term="Environment">{s.environment}</Fact>
+          <Fact term="Last report">{formatAgo(s.agent?.last_seen_at)}</Fact>
+          <Fact term="Uptime">{formatUptime(latest.data?.uptime_seconds)}</Fact>
+          <Fact term="System">
+            {s.agent?.platform ? `${s.agent.platform} ${s.agent.platform_release ?? ""}` : "Unknown"}
+          </Fact>
+          <Fact term="Agent">{s.agent?.agent_version ? `v${s.agent.agent_version}` : "Not installed"}</Fact>
+        </dl>
+        {labels.length > 0 && (
+          <ul aria-label="Labels" className="flex flex-wrap gap-2">
+            {labels.map(([key, value]) => (
+              <li key={key} className="rounded border border-rule bg-surface px-2 py-0.5 text-xs">
+                {key}={value}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-6">
+        <div role="tablist" aria-label="Server views" className="flex gap-6 border-b border-rule">
+          {(["metrics", "logs"] as const).map((t) => (
+            <button
+              key={t}
+              role="tab"
+              type="button"
+              aria-selected={tab === t}
+              onClick={() => setParams(t === "logs" ? { tab: "logs" } : {})}
+              className={`-mb-px border-b-2 pb-2 ${tab === t ? "border-ink font-bold" : "border-transparent text-muted hover:text-ink"}`}
+            >
+              {t === "metrics" ? "Metrics" : "Logs"}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel">{tab === "metrics" ? <Metrics serverId={serverId} /> : <LogsPanel serverId={serverId} />}</div>
+      </div>
+    </div>
+  );
+}

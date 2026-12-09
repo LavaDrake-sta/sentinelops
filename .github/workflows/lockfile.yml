@@ -1,0 +1,35 @@
+name: Sync package-lock
+
+# When package.json changes on a branch, regenerate package-lock.json and commit it back.
+# Keeps `npm ci` in the main CI strict without needing npm on every contributor's machine.
+on:
+  push:
+    branches-ignore: [main]
+    paths: [frontend/package.json]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --package-lock-only --ignore-scripts
+      - name: Commit the lockfile if it changed
+        run: |
+          if git diff --quiet package-lock.json; then
+            echo "Lockfile already in sync."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore(frontend): sync package-lock.json"
+          git push

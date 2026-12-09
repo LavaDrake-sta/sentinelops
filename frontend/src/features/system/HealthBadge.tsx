@@ -5,11 +5,11 @@ import { fetchReadiness } from "../../api/system";
 
 type BackendState = "checking" | "ready" | "degraded" | "unreachable";
 
-const PRESENTATION: Record<BackendState, { label: string; dot: string; text: string }> = {
-  checking: { label: "Checking backend…", dot: "bg-slate-500", text: "text-slate-400" },
-  ready: { label: "All systems ready", dot: "bg-emerald-400", text: "text-emerald-300" },
-  degraded: { label: "Database unavailable", dot: "bg-amber-400", text: "text-amber-300" },
-  unreachable: { label: "Backend unreachable", dot: "bg-red-500", text: "text-red-300" },
+const PRESENTATION: Record<BackendState, { label: string; dot: string }> = {
+  checking: { label: "Checking backend…", dot: "bg-offline" },
+  ready: { label: "All systems ready", dot: "bg-healthy" },
+  degraded: { label: "Database unavailable", dot: "bg-warning" },
+  unreachable: { label: "Backend unreachable", dot: "bg-critical" },
 };
 
 export function HealthBadge() {
@@ -27,13 +27,9 @@ export function HealthBadge() {
   else if (query.error instanceof ApiError && query.error.status === 503) state = "degraded";
   else state = "unreachable";
 
-  const { label, dot, text } = PRESENTATION[state];
+  const { label, dot } = PRESENTATION[state];
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`flex items-center gap-2 rounded-full border border-slate-800 px-3 py-1 text-sm ${text}`}
-    >
+    <div role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-ink">
       <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dot}`} />
       {label}
     </div>

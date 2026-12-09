@@ -81,3 +81,13 @@ class FleetSummary(BaseModel):
     servers: StatusCounts
     active_alerts: int
     groups: list[GroupHealth]
+
+
+class ServerVitals(BaseModel):
+    """The few numbers the fleet board shows for every server."""
+
+    server_id: uuid.UUID
+    collected_at: datetime
+    cpu_percent: float | None
+    memory_percent: float | None
+    disk_max_percent: float | None
