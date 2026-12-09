@@ -8,7 +8,7 @@ after its checks pass on a real machine.
 - [x] Component design: agent, backend, database, dashboard
 - [x] Key decisions recorded as ADRs (monolith, push model, command polling, probes)
 
-## 🟡 Phase 2 — Repository and development environment
+## ✅ Phase 2 — Repository and development environment
 - [x] Monorepo layout, `.editorconfig`, `.gitattributes` (LF line endings), `.gitignore`
 - [x] Backend: app factory, typed settings, JSON logging, request IDs, error envelope
 - [x] Backend: `/api/health` (liveness) and `/api/ready` (DB readiness with timeout)
@@ -18,20 +18,21 @@ after its checks pass on a real machine.
 - [x] GitHub Actions CI: lint, types, tests with PostgreSQL, compose smoke test
 - [x] Verified locally: ruff, pytest (14 passed), frontend typecheck and tests (4 passed)
 - [x] Verified locally: Alembic connects to PostgreSQL
-- [ ] Verified locally: backend + frontend running together, DB-down demo
-- [ ] Verified locally: integration test against real PostgreSQL, mypy clean
-- [ ] CI green on GitHub (including Docker image builds)
+- [x] CI green on GitHub: mypy, integration test against real PostgreSQL, image builds, full-stack smoke test
 
-## ⬜ Phase 3 — Monitoring agent
-- [ ] Agent package, config file and env overrides
-- [ ] Collectors: CPU, memory, disk, network, uptime, processes, systemd units
-- [ ] Snapshot schema, shared with the backend
-- [ ] HTTP transport: batching, retries with exponential backoff and jitter
-- [ ] Bounded buffer: drop oldest when full, survive API outages
-- [ ] Scheduler loop with graceful shutdown
-- [ ] systemd unit and install guide
-- [ ] Unit tests for collectors and transport
-- [ ] Runs on Windows (dev) and on an Ubuntu VM
+## 🟡 Phase 3 — Monitoring agent
+- [x] Agent package, YAML config with env overrides, token file support
+- [x] Collectors: CPU, memory, disk, network, uptime, processes, systemd units
+- [x] Wire schema (`MetricsBatch` v1) with per-snapshot timestamps for idempotent ingestion
+- [x] HTTP transport (stdlib) with error classification: transient / auth / endpoint / rejected
+- [x] Exponential backoff with jitter, `Retry-After` support
+- [x] Bounded buffer: oldest dropped when full, survives API outages
+- [x] Single-threaded scheduler loop with graceful shutdown (SIGTERM)
+- [x] Hardened systemd unit, example config, install guide
+- [x] 63 unit tests; CI on Ubuntu and Windows
+- [x] `--once` dry run prints a real snapshot
+- [x] Verified on Windows 11 (dev machine): found and fixed 2 platform bugs
+- [ ] Verified on an Ubuntu VM as a systemd service (full end-to-end after Phase 5)
 
 ## ⬜ Phase 4 — Data model and PostgreSQL schema
 - [ ] Models: users, servers, agents, cpu/memory/disk/network metrics, service status
