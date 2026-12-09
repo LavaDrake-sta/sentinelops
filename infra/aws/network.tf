@@ -96,7 +96,7 @@ resource "aws_security_group" "web" {
   }
 
   egress {
-    description = "All outbound (agent -> API over HTTPS, package installs)"
+    description = "All outbound: agent to API over HTTPS, package installs"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
