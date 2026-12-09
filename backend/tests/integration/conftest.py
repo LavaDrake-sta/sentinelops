@@ -13,6 +13,7 @@ import pytest
 from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -31,7 +32,30 @@ def migrated_database() -> Iterator[None]:
     cfg = Config(str(BACKEND_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     command.upgrade(cfg, "head")
+    _require_empty_database()
     yield
+
+
+def _require_empty_database() -> None:
+    """Tests run inside rolled-back transactions and assume a clean database. Stop early
+    with a clear message instead of 37 confusing failures if it holds leftover data."""
+    import asyncio
+
+    async def count() -> int:
+        engine = create_async_engine(os.environ["DATABASE_URL"], poolclass=NullPool)
+        async with engine.connect() as conn:
+            total = await conn.scalar(
+                text("SELECT (SELECT count(*) FROM servers) + (SELECT count(*) FROM server_groups)")
+            )
+        await engine.dispose()
+        return int(total or 0)
+
+    if asyncio.run(count()):
+        pytest.exit(
+            "The test database is not empty (leftover servers/groups). "
+            "Use a dedicated, empty database for integration tests.",
+            returncode=2,
+        )
 
 
 @pytest.fixture
