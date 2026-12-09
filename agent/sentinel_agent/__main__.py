@@ -16,9 +16,19 @@ from types import FrameType
 from sentinel_agent import __version__
 from sentinel_agent.agent import Agent
 from sentinel_agent.backoff import Backoff
-from sentinel_agent.buffer import SnapshotBuffer
+from sentinel_agent.buffer import BoundedBuffer, SnapshotBuffer
 from sentinel_agent.config import AgentConfig, CollectionConfig, load_config
+from sentinel_agent.enroll import main as enroll_main
 from sentinel_agent.logging_setup import configure_logging
+from sentinel_agent.logs.agent_handler import AgentLogHandler
+from sentinel_agent.logs.collector import LogCollector
+from sentinel_agent.runtime import (
+    AlreadyRunningError,
+    InstanceLock,
+    StateStore,
+    default_runtime_dir,
+    default_state_dir,
+)
 from sentinel_agent.schemas import MetricsBatch
 from sentinel_agent.snapshot import SnapshotCollector, build_agent_info
 from sentinel_agent.transport import HttpSender
@@ -59,20 +69,45 @@ def run_once(collection: CollectionConfig) -> int:
 
 
 def run_service(config: AgentConfig) -> int:
+    lock = InstanceLock(config.lock_file or default_runtime_dir() / "sentinel-agent.lock")
+    try:
+        lock.acquire()
+    except AlreadyRunningError as exc:
+        logger.error("already_running", extra={"reason": str(exc)})
+        return 3
+    state = StateStore((config.state_dir or default_state_dir()) / "state.json")
+
+    agent_handler: AgentLogHandler | None = None
+    if config.logs.agent:
+        agent_handler = AgentLogHandler()
+        logging.getLogger().addHandler(agent_handler)
+    logs = LogCollector(
+        state=state,
+        journald=config.logs.journald,
+        files=config.logs.files,
+        agent_handler=agent_handler,
+    )
+
+    info = build_agent_info()
+    if info.machine_id is None:
+        logger.warning("machine_id_unavailable")
     agent = Agent(
         collect=SnapshotCollector(config.collection).collect,
         sender=HttpSender(
-            config.metrics_endpoint,
+            str(config.api_url),
             config.resolve_token(),
             timeout=config.request_timeout_seconds,
             verify_tls=config.verify_tls,
             ca_bundle=config.ca_bundle,
         ),
-        agent_info=build_agent_info(),
+        agent_info=info,
         buffer=SnapshotBuffer(config.buffer_max_snapshots),
         backoff=Backoff(config.backoff_base_seconds, config.backoff_max_seconds),
         interval_seconds=config.interval_seconds,
         max_snapshots_per_request=config.max_snapshots_per_request,
+        collect_logs=logs.collect,
+        log_buffer=BoundedBuffer(config.logs.buffer_max_entries),
+        max_logs_per_request=config.logs.max_entries_per_request,
     )
 
     def _handle_signal(signum: int, _frame: FrameType | None) -> None:
@@ -87,16 +122,24 @@ def run_service(config: AgentConfig) -> int:
     logger.info(
         "config_loaded",
         extra={
-            "endpoint": config.metrics_endpoint,
+            "api_url": str(config.api_url),
             "processes": config.collection.processes,
             "services": config.collection.services,
+            "log_files": [str(f) for f in config.logs.files],
+            "machine_id": info.machine_id,
         },
     )
-    agent.run()
+    try:
+        agent.run()
+    finally:
+        lock.release()
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "enroll":
+        return enroll_main(argv[1:])
     args = _parse_args(argv)
     path = _config_path(args)
     try:

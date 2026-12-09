@@ -29,6 +29,7 @@ from sentinel_agent.collectors.services import (
     systemd_is_running,
 )
 from sentinel_agent.config import CollectionConfig
+from sentinel_agent.identity import read_machine_id
 from sentinel_agent.schemas import AgentInfo, Snapshot
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ def build_agent_info(ps: ModuleType = psutil) -> AgentInfo:
         platform=platform.system(),
         platform_release=platform.release(),
         boot_time=datetime.fromtimestamp(ps.boot_time(), UTC),
+        machine_id=read_machine_id(),
     )
 
 

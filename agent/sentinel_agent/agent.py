@@ -8,10 +8,11 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from typing import Any
 
 from sentinel_agent.backoff import Backoff
-from sentinel_agent.buffer import SnapshotBuffer
-from sentinel_agent.schemas import AgentInfo, MetricsBatch, Snapshot
+from sentinel_agent.buffer import BoundedBuffer
+from sentinel_agent.schemas import AgentInfo, LogBatch, LogEntry, MetricsBatch, Snapshot
 from sentinel_agent.transport import (
     AuthError,
     EndpointError,
@@ -33,10 +34,13 @@ class Agent:
         collect: Callable[[], Snapshot],
         sender: Sender,
         agent_info: AgentInfo,
-        buffer: SnapshotBuffer,
+        buffer: BoundedBuffer[Snapshot],
         backoff: Backoff,
         interval_seconds: float,
         max_snapshots_per_request: int,
+        collect_logs: Callable[[], list[LogEntry]] | None = None,
+        log_buffer: BoundedBuffer[LogEntry] | None = None,
+        max_logs_per_request: int = 500,
         clock: Callable[[], float] = time.monotonic,
         stop_event: threading.Event | None = None,
     ) -> None:
@@ -47,6 +51,9 @@ class Agent:
         self._backoff = backoff
         self._interval = interval_seconds
         self._chunk = max_snapshots_per_request
+        self._collect_logs = collect_logs
+        self.log_buffer = log_buffer
+        self._log_chunk = max_logs_per_request
         self._clock = clock
         self.stop_event = stop_event or threading.Event()
         self.retry_at = 0.0
@@ -71,6 +78,8 @@ class Agent:
 
     def tick(self) -> None:
         self.buffer.append(self._collect())
+        if self._collect_logs is not None and self.log_buffer is not None:
+            self.log_buffer.extend(self._collect_logs())
         if self.buffer.dropped > self._reported_drops:
             logger.warning(
                 "buffer_full_dropped_oldest",
@@ -80,29 +89,53 @@ class Agent:
         self.flush()
 
     def flush(self) -> None:
+        """Metrics first (the dashboard's live view depends on them), then logs."""
         if self._clock() < self.retry_at:
             return
+        sent_all = self._drain(
+            self.buffer,
+            self._chunk,
+            lambda chunk: self._sender.send(MetricsBatch(agent=self._info, snapshots=chunk)),
+            "snapshots",
+        )
+        if sent_all and self.log_buffer is not None:
+            self._drain(
+                self.log_buffer,
+                self._log_chunk,
+                lambda chunk: self._sender.send_logs(LogBatch(entries=chunk)),
+                "log_entries",
+            )
+
+    def _drain(
+        self,
+        buffer: BoundedBuffer[Any],
+        chunk_size: int,
+        send: Callable[[list[Any]], None],
+        label: str,
+    ) -> bool:
+        """Send `buffer` in chunks. False when a retry was scheduled (stop sending)."""
         for _ in range(MAX_REQUESTS_PER_FLUSH):
-            if not len(self.buffer):
-                return
-            chunk = self.buffer.peek(self._chunk)
+            if not len(buffer):
+                return True
+            chunk = buffer.peek(chunk_size)
             try:
-                self._sender.send(MetricsBatch(agent=self._info, snapshots=chunk))
+                send(chunk)
             except RejectedError as exc:
                 logger.error(
                     "batch_rejected_dropping",
-                    extra={"snapshots": len(chunk), "status": exc.status, "detail": str(exc)},
+                    extra={label: len(chunk), "status": exc.status, "detail": str(exc)},
                 )
-                self.buffer.discard(len(chunk))
+                buffer.discard(len(chunk))
                 continue
             except (TransientError, AuthError, EndpointError) as exc:
                 self._schedule_retry(exc)
-                return
-            self.buffer.discard(len(chunk))
+                return False
+            buffer.discard(len(chunk))
             if self._backoff.attempt:
                 logger.info("api_reachable_again", extra={"buffered": len(self.buffer)})
             self._backoff.reset()
             self.retry_at = 0.0
+        return not len(buffer)
 
     def _schedule_retry(self, exc: TransientError | AuthError | EndpointError) -> None:
         delay = self._backoff.next_delay()

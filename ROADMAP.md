@@ -32,7 +32,7 @@ after its checks pass on a real machine.
 - [x] 63 unit tests; CI on Ubuntu and Windows
 - [x] Verified on Windows 11 (dev machine): found and fixed 2 platform bugs
 
-## 🟡 Phase 4 — Data model and PostgreSQL schema
+## ✅ Phase 4 — Data model and PostgreSQL schema
 - [x] 19 tables: users, server groups, servers, agents, enrollment tokens, 7 metric tables,
       log entries, alert rules, alerts, recovery catalog/targets/actions, audit logs
 - [x] Server groups, environments and JSONB labels for multi-server fleets
@@ -45,20 +45,21 @@ after its checks pass on a real machine.
 - [x] Server and server-group CRUD API with filters (group, environment, status, labels, name)
 - [x] 45 backend tests, 30 of them integration tests against real PostgreSQL
 
-## ⬜ Phase 5 — Ingestion, onboarding and logs
-- [ ] Register a server → per-server agent token (shown once, stored hashed)
-- [ ] Join tokens for groups: self-enrollment with expiry and use limit
-- [ ] `install.sh`: one-line agent install on a new server
-- [ ] `POST /api/agent/v1/metrics` with validation and idempotent storage
-- [ ] Heartbeat (`last_seen_at`), server status pending → healthy / offline
-- [ ] Agent: stable machine id + single-instance lock; API rejects duplicated agents
+## 🟡 Phase 5 — Ingestion, onboarding and logs
+- [x] Register a server → per-server agent token (shown once, stored hashed); rotation revokes the old one
+- [x] Join tokens for groups: self-enrollment with expiry and use limit (race-free claim)
+- [x] `install.sh`: one-line agent install on a new server, served by the API
+- [x] `POST /api/agent/v1/metrics` with validation and idempotent storage
+- [x] Heartbeat (`last_seen_at`), server status pending → healthy → offline → healthy
+- [x] Agent: stable machine id + single-instance lock; API rejects duplicated agents
       and raises a `system` alert
-- [ ] Agent: log shipping — journald, application log files (rotation-aware), own logs;
+- [x] Agent: log shipping from journald, application log files (rotation-aware) and its own logs;
       warnings and errors only
-- [ ] `POST /api/agent/v1/logs` with dedup
-- [ ] History queries with time-bucket downsampling; log search
-- [ ] Retention job for metrics and logs
-- [ ] End-to-end: agent on Adi's machine → API → DB
+- [x] `POST /api/agent/v1/logs` with dedup; full-text search (Hebrew too), keyset pagination
+- [x] History queries with time-bucket downsampling (`date_bin`); latest state; fleet summary
+- [x] Retention job; background jobs guarded by PostgreSQL advisory locks
+- [x] End-to-end run: real agent → real API → PostgreSQL (enroll, metrics, logs, offline detection)
+- [ ] On AWS: control plane + 2 monitored servers, provisioned with Terraform
 
 ## ⬜ Phase 6 — Dashboard
 - [ ] Fleet overview: servers by status, grouped by application; active alerts

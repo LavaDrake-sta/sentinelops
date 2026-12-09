@@ -1,8 +1,14 @@
 from fastapi import APIRouter
 
-from app.api.v1 import health, servers
+from app.api import install
+from app.api.agent import routes as agent_routes
+from app.api.v1 import agents, health, servers, telemetry
 
 api_router = APIRouter()
 # Probes are unversioned: orchestrators (Docker, Kubernetes) call fixed paths.
 api_router.include_router(health.router)
+api_router.include_router(install.router)
 api_router.include_router(servers.router)
+api_router.include_router(agents.router)
+api_router.include_router(telemetry.router)
+api_router.include_router(agent_routes.router)

@@ -27,6 +27,24 @@ class Settings(BaseSettings):
     readiness_timeout_seconds: float = Field(default=2.0, gt=0, le=30)
     cors_origins: list[str] = Field(default_factory=list)
 
+    # Public URL agents use to reach this API (put into install commands).
+    # Defaults to the URL of the incoming request when unset.
+    public_api_url: str | None = None
+    # pip-installable source of the agent, used by install.sh.
+    agent_install_source: str = (
+        "git+https://github.com/LavaDrake-sta/sentinelops.git#subdirectory=agent"
+    )
+
+    # Background jobs (heartbeat check, retention). Disabled in tests.
+    background_jobs_enabled: bool = True
+    heartbeat_check_interval_seconds: float = Field(default=30, gt=0)
+    # A server is offline when its agent has been silent this long (3 missed 15 s cycles
+    # plus margin).
+    heartbeat_timeout_seconds: int = Field(default=60, ge=15)
+    retention_interval_seconds: float = Field(default=3600, gt=0)
+    metrics_retention_days: int = Field(default=7, ge=1)
+    logs_retention_days: int = Field(default=14, ge=1)
+
     @field_validator("database_url")
     @classmethod
     def _require_async_driver(cls, value: str) -> str:

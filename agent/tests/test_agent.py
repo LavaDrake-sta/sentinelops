@@ -8,8 +8,8 @@ import pytest
 
 from sentinel_agent.agent import AUTH_RETRY_FLOOR_SECONDS, Agent
 from sentinel_agent.backoff import Backoff
-from sentinel_agent.buffer import SnapshotBuffer
-from sentinel_agent.schemas import MetricsBatch, Snapshot
+from sentinel_agent.buffer import BoundedBuffer, SnapshotBuffer
+from sentinel_agent.schemas import LogBatch, LogEntry, MetricsBatch, Snapshot
 from sentinel_agent.transport import AuthError, EndpointError, RejectedError, TransientError
 from tests.fakes import FakeClock, make_agent_info, make_snapshot
 
@@ -20,12 +20,19 @@ class ScriptedSender:
     def __init__(self, script: list[Exception | None] | None = None) -> None:
         self.script = list(script or [])
         self.sent: list[MetricsBatch] = []
+        self.sent_logs: list[LogBatch] = []
 
     def send(self, batch: MetricsBatch) -> None:
         outcome = self.script.pop(0) if self.script else None
         if outcome is not None:
             raise outcome
         self.sent.append(batch)
+
+    def send_logs(self, batch: LogBatch) -> None:
+        outcome = self.script.pop(0) if self.script else None
+        if outcome is not None:
+            raise outcome
+        self.sent_logs.append(batch)
 
 
 def snapshots() -> Iterator[Snapshot]:
@@ -164,3 +171,62 @@ def test_run_stops_promptly_when_stop_event_is_set() -> None:
 
     assert not thread.is_alive()
     assert len(sender.sent) == 1
+
+
+def log(n: int) -> LogEntry:
+    from datetime import UTC, datetime
+
+    return LogEntry(
+        source="journald",
+        source_name="nginx.service",
+        level="error",
+        message=f"line {n}",
+        logged_at=datetime.now(UTC),
+        dedup_key=f"k{n:08d}",
+    )
+
+
+def make_agent_with_logs(
+    sender: ScriptedSender, clock: FakeClock, logs: list[list[LogEntry]]
+) -> Agent:
+    agent = make_agent(sender, clock)
+    batches = iter(logs)
+    agent._collect_logs = lambda: next(batches, [])
+    agent.log_buffer = BoundedBuffer(100)
+    return agent
+
+
+def test_logs_are_shipped_after_metrics() -> None:
+    sender, clock = ScriptedSender(), FakeClock()
+    agent = make_agent_with_logs(sender, clock, [[log(1), log(2)]])
+
+    agent.tick()
+
+    assert len(sender.sent) == 1
+    assert [e.message for b in sender.sent_logs for e in b.entries] == ["line 1", "line 2"]
+    assert agent.log_buffer is not None and len(agent.log_buffer) == 0
+
+
+def test_logs_wait_while_the_api_is_down_then_arrive() -> None:
+    sender = ScriptedSender([TransientError("down")])
+    clock = FakeClock()
+    agent = make_agent_with_logs(sender, clock, [[log(1)], [log(2)]])
+
+    agent.tick()  # metrics fail: logs are not even attempted, both stay buffered
+    assert sender.sent_logs == []
+    assert agent.log_buffer is not None and len(agent.log_buffer) == 1
+
+    clock.advance(15)
+    agent.tick()
+
+    assert [e.message for b in sender.sent_logs for e in b.entries] == ["line 1", "line 2"]
+
+
+def test_duplicate_machine_conflict_backs_off_like_auth_errors() -> None:
+    sender = ScriptedSender([AuthError("HTTP 409 agent_duplicated", status=409)])
+    clock = FakeClock()
+    agent = make_agent(sender, clock)
+
+    agent.tick()
+
+    assert agent.retry_at >= clock.now + AUTH_RETRY_FLOOR_SECONDS

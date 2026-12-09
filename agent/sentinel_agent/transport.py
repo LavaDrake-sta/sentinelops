@@ -2,7 +2,8 @@
 
 Failures are classified, because the right reaction differs:
 - TransientError  network error, timeout, 5xx, 429  -> keep the data, retry later
-- AuthError       401 / 403                         -> keep the data, retry slowly, log loudly
+- AuthError       401 / 403 / 409                   -> keep the data, retry slowly, log loudly
+                                                       (409: this token belongs to another machine)
 - EndpointError   404 / 405 / 410                   -> wrong URL or outdated API: same as AuthError
 - RejectedError   400 / 413 / 422 / other 4xx       -> the payload will never be accepted: drop it
 """
@@ -16,8 +17,10 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Protocol
 
+from pydantic import BaseModel
+
 from sentinel_agent import __version__
-from sentinel_agent.schemas import MetricsBatch
+from sentinel_agent.schemas import LogBatch, MetricsBatch
 
 
 class TransportError(Exception):
@@ -48,6 +51,8 @@ class RejectedError(TransportError):
 class Sender(Protocol):
     def send(self, batch: MetricsBatch) -> None: ...
 
+    def send_logs(self, batch: LogBatch) -> None: ...
+
 
 def parse_retry_after(value: str | None) -> float | None:
     """Retry-After is either delay-seconds or an HTTP date (RFC 9110)."""
@@ -71,16 +76,20 @@ def _error_detail(body: bytes) -> str:
         return body[:200].decode("utf-8", errors="replace")
 
 
+METRICS_PATH = "/api/agent/v1/metrics"
+LOGS_PATH = "/api/agent/v1/logs"
+
+
 class HttpSender:
     def __init__(
         self,
-        endpoint: str,
+        api_url: str,
         token: str,
         timeout: float,
         verify_tls: bool = True,
         ca_bundle: Path | None = None,
     ) -> None:
-        self._endpoint = endpoint
+        self._api_url = api_url.rstrip("/")
         self._token = token
         self._timeout = timeout
         self._ssl = ssl.create_default_context(cafile=str(ca_bundle) if ca_bundle else None)
@@ -89,9 +98,15 @@ class HttpSender:
             self._ssl.verify_mode = ssl.CERT_NONE
 
     def send(self, batch: MetricsBatch) -> None:
+        self._post(METRICS_PATH, batch)
+
+    def send_logs(self, batch: LogBatch) -> None:
+        self._post(LOGS_PATH, batch)
+
+    def _post(self, path: str, payload: BaseModel) -> None:
         request = urllib.request.Request(  # noqa: S310 - scheme validated in config (https/http only)
-            self._endpoint,
-            data=batch.model_dump_json().encode("utf-8"),
+            self._api_url + path,
+            data=payload.model_dump_json().encode("utf-8"),
             method="POST",
             headers={
                 "Authorization": f"Bearer {self._token}",
@@ -109,7 +124,7 @@ class HttpSender:
             status = exc.code
             detail = f"HTTP {status} {_error_detail(exc.read())}"
             retry_after = parse_retry_after(exc.headers.get("Retry-After"))
-            if status in (401, 403):
+            if status in (401, 403, 409):
                 raise AuthError(detail, status=status) from exc
             if status in (404, 405, 410):
                 raise EndpointError(detail, status=status) from exc

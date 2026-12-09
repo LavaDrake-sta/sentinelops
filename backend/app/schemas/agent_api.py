@@ -1,0 +1,147 @@
+"""Payloads exchanged with agents.
+
+Mirrors `agent/sentinel_agent/schemas.py` (schema version 1). The backend validates
+strictly: these models are the boundary between untrusted machines and the database.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+
+from app.models.enums import Environment, LogLevel, LogSource
+
+MAX_SNAPSHOTS_PER_BATCH = 500
+MAX_LOG_ENTRIES_PER_BATCH = 1000
+
+Percent = Annotated[float, Field(ge=0, le=100)]
+NonNegative = Annotated[int, Field(ge=0)]
+ShortText = Annotated[str, StringConstraints(max_length=255)]
+MachineId = Annotated[str, StringConstraints(min_length=8, max_length=128, pattern=r"^[\w.-]+$")]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="ignore")  # newer agents may send extra fields
+
+
+class CpuIn(_Strict):
+    percent: Percent
+    per_core: list[Percent] = Field(max_length=1024)
+    core_count: int = Field(ge=1, le=4096)
+    load_1m: float | None = Field(default=None, ge=0)
+    load_5m: float | None = Field(default=None, ge=0)
+    load_15m: float | None = Field(default=None, ge=0)
+
+
+class MemoryIn(_Strict):
+    total_bytes: NonNegative
+    used_bytes: NonNegative
+    available_bytes: NonNegative
+    percent: Percent
+    swap_total_bytes: NonNegative | None = None
+    swap_used_bytes: NonNegative | None = None
+    swap_percent: Percent | None = None
+
+
+class DiskIn(_Strict):
+    mountpoint: Annotated[str, StringConstraints(max_length=512)]
+    device: Annotated[str, StringConstraints(max_length=512)]
+    fstype: Annotated[str, StringConstraints(max_length=64)]
+    total_bytes: NonNegative
+    used_bytes: NonNegative
+    free_bytes: NonNegative
+    percent: Percent
+
+
+class NetworkIn(_Strict):
+    interface: ShortText
+    bytes_sent_per_sec: float = Field(ge=0)
+    bytes_recv_per_sec: float = Field(ge=0)
+    packets_sent_per_sec: float = Field(ge=0)
+    packets_recv_per_sec: float = Field(ge=0)
+    errors_in: NonNegative
+    errors_out: NonNegative
+    drops_in: NonNegative
+    drops_out: NonNegative
+
+
+class ProcessIn(_Strict):
+    name: ShortText
+    running: bool
+    instance_count: NonNegative
+    cpu_percent: float = Field(ge=0)
+    memory_rss_bytes: NonNegative
+
+
+class ServiceIn(_Strict):
+    name: ShortText
+    load_state: Annotated[str, StringConstraints(max_length=32)]
+    active_state: Annotated[str, StringConstraints(max_length=32)]
+    sub_state: Annotated[str, StringConstraints(max_length=32)]
+
+
+class SnapshotIn(_Strict):
+    collected_at: AwareDatetime
+    uptime_seconds: NonNegative
+    cpu: CpuIn | None
+    memory: MemoryIn | None
+    disks: list[DiskIn] = Field(max_length=256)
+    network: list[NetworkIn] = Field(max_length=256)
+    processes: list[ProcessIn] = Field(max_length=256)
+    services: list[ServiceIn] = Field(max_length=256)
+    collector_errors: list[Annotated[str, StringConstraints(max_length=32)]] = Field(
+        default_factory=list, max_length=16
+    )
+
+
+class AgentInfoIn(_Strict):
+    agent_version: Annotated[str, StringConstraints(max_length=32)]
+    hostname: ShortText
+    platform: Annotated[str, StringConstraints(max_length=64)]
+    platform_release: Annotated[str, StringConstraints(max_length=128)]
+    boot_time: AwareDatetime
+    machine_id: MachineId | None = None  # agents from v0.2 on
+
+
+class MetricsBatchIn(_Strict):
+    schema_version: Literal[1]
+    agent: AgentInfoIn
+    snapshots: list[SnapshotIn] = Field(min_length=1, max_length=MAX_SNAPSHOTS_PER_BATCH)
+
+
+class IngestResult(BaseModel):
+    accepted: int
+    duplicates: int
+
+
+# ---------------------------------------------------------------- logs
+
+
+class LogEntryIn(_Strict):
+    source: LogSource
+    source_name: Annotated[str, StringConstraints(min_length=1, max_length=512)]
+    level: LogLevel
+    # Longer messages are truncated server-side, not rejected.
+    message: Annotated[str, StringConstraints(min_length=1, max_length=65536)]
+    logged_at: AwareDatetime
+    dedup_key: Annotated[str, StringConstraints(min_length=8, max_length=128)]
+
+
+class LogBatchIn(_Strict):
+    entries: list[LogEntryIn] = Field(min_length=1, max_length=MAX_LOG_ENTRIES_PER_BATCH)
+
+
+# ---------------------------------------------------------------- enrollment
+
+
+class EnrollRequest(_Strict):
+    join_token: Annotated[str, StringConstraints(min_length=20, max_length=128)]
+    hostname: ShortText
+    machine_id: MachineId
+    platform: Annotated[str, StringConstraints(max_length=64)] | None = None
+
+
+class EnrollResponse(BaseModel):
+    server_id: str
+    server_name: str
+    agent_token: str
+    environment: Environment

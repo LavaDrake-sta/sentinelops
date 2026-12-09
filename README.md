@@ -7,7 +7,7 @@ platform stores history, detects problems and raises alerts. Authorized operator
 fix common failures — such as a crashed service — from the dashboard, through a locked-down,
 audited command channel instead of an SSH session.
 
-> **Status:** Phase 4 of 11: data model and server management API. See [ROADMAP.md](ROADMAP.md).
+> **Status:** Phase 5 of 11: agents ship metrics and logs end to end; AWS deployment next. See [ROADMAP.md](ROADMAP.md).
 
 ---
 

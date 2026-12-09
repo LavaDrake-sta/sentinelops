@@ -9,6 +9,9 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field
 
+LogLevel = Literal["warning", "error", "critical"]
+LogSource = Literal["journald", "file", "agent"]
+
 SCHEMA_VERSION: Literal[1] = 1
 
 
@@ -90,9 +93,23 @@ class AgentInfo(BaseModel):
     platform: str
     platform_release: str
     boot_time: AwareDatetime
+    machine_id: str | None = None
 
 
 class MetricsBatch(BaseModel):
     schema_version: Literal[1] = SCHEMA_VERSION
     agent: AgentInfo
     snapshots: list[Snapshot] = Field(min_length=1)
+
+
+class LogEntry(BaseModel):
+    source: LogSource
+    source_name: str
+    level: LogLevel
+    message: str
+    logged_at: AwareDatetime
+    dedup_key: str = Field(description="Stable per line, so a re-sent batch is not stored twice")
+
+
+class LogBatch(BaseModel):
+    entries: list[LogEntry] = Field(min_length=1)
