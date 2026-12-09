@@ -5,7 +5,7 @@ name: Frontend preview build
 on:
   push:
     branches-ignore: [main, "preview/**"]
-    paths: ["frontend/**"]
+    paths: ["frontend/**", ".github/workflows/preview.yml"]
 
 permissions:
   contents: write
