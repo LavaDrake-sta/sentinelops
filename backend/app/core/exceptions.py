@@ -32,9 +32,20 @@ class NotFoundError(AppError):
     code = "not_found"
 
 
+class UnauthorizedError(AppError):
+    status_code = 401
+    code = "unauthorized"
+
+
 class ConflictError(AppError):
     status_code = 409
     code = "conflict"
+
+
+class AgentDuplicatedError(ConflictError):
+    """The same agent credential is used by a second machine (e.g. a cloned VM)."""
+
+    code = "agent_duplicated"
 
 
 class ServiceUnavailableError(AppError):
@@ -62,7 +73,12 @@ def error_body(code: str, message: str, details: Any = None) -> dict[str, Any]:
 
 async def _app_error_handler(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)  # noqa: S101 - guaranteed by registration
-    return JSONResponse(error_body(exc.code, exc.message, exc.details), status_code=exc.status_code)
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+    return JSONResponse(
+        error_body(exc.code, exc.message, exc.details),
+        status_code=exc.status_code,
+        headers=headers,
+    )
 
 
 async def _http_error_handler(_: Request, exc: Exception) -> JSONResponse:

@@ -20,6 +20,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.db.session import create_engine, create_sessionmaker
+from app.workers.scheduler import Scheduler
 
 logger = logging.getLogger("sentinelops")
 
@@ -28,11 +29,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
     engine = create_engine(settings)
+    sessionmaker = create_sessionmaker(engine)
+    scheduler = Scheduler(settings, sessionmaker)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         logger.info("startup", extra={"environment": settings.environment, "version": __version__})
+        if settings.background_jobs_enabled:
+            scheduler.start()
         yield
+        await scheduler.stop()
         await engine.dispose()
         logger.info("shutdown")
 
@@ -46,7 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.engine = engine
-    app.state.sessionmaker = create_sessionmaker(engine)
+    app.state.sessionmaker = sessionmaker
 
     if settings.cors_origins:
         app.add_middleware(

@@ -49,7 +49,7 @@ def server() -> Iterator[str]:
     httpd = HTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
-    yield f"http://127.0.0.1:{httpd.server_port}/api/agent/v1/metrics"
+    yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
     httpd.server_close()
 
@@ -79,6 +79,7 @@ def test_sends_json_with_bearer_token(server: str) -> None:
         (401, AuthError, None),
         (403, AuthError, None),
         (404, EndpointError, None),
+        (409, AuthError, None),
         (422, RejectedError, None),
         (413, RejectedError, None),
     ],
@@ -119,3 +120,24 @@ def test_connection_refused_is_transient() -> None:
 )
 def test_parse_retry_after(value: str | None, expected: float | None) -> None:
     assert parse_retry_after(value) == expected
+
+
+def test_logs_are_posted_to_the_logs_endpoint(server: str) -> None:
+    from datetime import UTC, datetime
+
+    from sentinel_agent.schemas import LogBatch, LogEntry
+
+    entry = LogEntry(
+        source="file",
+        source_name="/var/log/app.log",
+        level="error",
+        message="boom",
+        logged_at=datetime.now(UTC),
+        dedup_key="k0000001",
+    )
+
+    HttpSender(server, "tok", timeout=2).send_logs(LogBatch(entries=[entry]))
+
+    [request] = Handler.received
+    assert request["path"] == "/api/agent/v1/logs"
+    assert request["body"]["entries"][0]["message"] == "boom"

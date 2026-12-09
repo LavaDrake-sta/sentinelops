@@ -58,6 +58,18 @@ class CollectionConfig(BaseModel):
         return normalized
 
 
+class LogsConfig(BaseModel):
+    """Log shipping. Only warnings and errors are sent (see docs/adr/0006)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    journald: bool = True
+    files: list[Path] = Field(default_factory=list, description="Application log files to tail")
+    agent: bool = Field(default=True, description="Ship the agent's own warnings and errors")
+    buffer_max_entries: int = Field(default=5000, ge=1, le=100_000)
+    max_entries_per_request: int = Field(default=500, ge=1, le=1000)
+
+
 class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -79,6 +91,11 @@ class AgentConfig(BaseModel):
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     collection: CollectionConfig = Field(default_factory=CollectionConfig)
+    logs: LogsConfig = Field(default_factory=LogsConfig)
+
+    # Defaults: /var/lib/sentinelops and /run/sentinelops when run by systemd.
+    state_dir: Path | None = None
+    lock_file: Path | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "AgentConfig":
@@ -117,6 +134,9 @@ _ENV_FIELDS: dict[str, tuple[tuple[str, ...], bool]] = {
     "LOG_LEVEL": (("log_level",), False),
     "PROCESSES": (("collection", "processes"), True),
     "SERVICES": (("collection", "services"), True),
+    "LOG_FILES": (("logs", "files"), True),
+    "JOURNALD": (("logs", "journald"), False),
+    "STATE_DIR": (("state_dir",), False),
 }
 
 

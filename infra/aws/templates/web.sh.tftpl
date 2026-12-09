@@ -1,0 +1,40 @@
+#!/bin/bash
+# SentinelOps monitored web server - first-boot bootstrap.
+# Installs nginx, waits for the control plane, then self-enrolls with the group join
+# token from Parameter Store. Progress: sudo tail -f /var/log/sentinelops-bootstrap.log
+set -euo pipefail
+exec > >(tee -a /var/log/sentinelops-bootstrap.log) 2>&1
+echo "== bootstrap started $(date -Is)"
+
+API_URL="${api_url}"
+REGION="${region}"
+PARAM="${join_token_parameter}"
+NAME="web-${server_index}"
+
+# The hostname becomes the server's name in the dashboard.
+hostnamectl set-hostname "$NAME"
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q nginx
+snap install aws-cli --classic
+echo "<h1>$NAME</h1><p>Monitored by SentinelOps</p>" > /var/www/html/index.html
+
+# The control plane needs ~10 minutes on first boot (image builds + certificate).
+echo "== waiting for the control plane $(date -Is)"
+TOKEN=""
+for _ in $(seq 1 120); do
+  TOKEN=$(aws ssm get-parameter --region "$REGION" --name "$PARAM" --with-decryption \
+    --query Parameter.Value --output text 2>/dev/null || true)
+  if [[ -n "$TOKEN" && "$TOKEN" != "pending" ]] && curl -sf "$API_URL/api/health" >/dev/null; then
+    break
+  fi
+  sleep 15
+done
+[[ -n "$TOKEN" && "$TOKEN" != "pending" ]] || { echo "control plane never became ready" >&2; exit 1; }
+
+curl -fsSL "$API_URL/api/install.sh" | bash -s -- \
+  --api-url "$API_URL" --join-token "$TOKEN" \
+  --services nginx,cron --processes nginx --log-files /var/log/nginx/error.log
+
+echo "== bootstrap finished $(date -Is)"

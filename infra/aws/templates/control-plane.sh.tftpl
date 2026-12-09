@@ -1,0 +1,101 @@
+#!/bin/bash
+# SentinelOps control plane - first-boot bootstrap.
+# Rendered by Terraform (templatefile), run once by cloud-init as root.
+# Progress: sudo tail -f /var/log/sentinelops-bootstrap.log
+set -euo pipefail
+exec > >(tee -a /var/log/sentinelops-bootstrap.log) 2>&1
+echo "== bootstrap started $(date -Is)"
+
+DOMAIN="${domain}"
+API_URL="${api_url}"
+ADMIN_CIDR="${admin_cidr}"
+REGION="${region}"
+PARAM="${join_token_parameter}"
+
+# --- 2 GB swap: building the frontend image on a 2 GB instance needs headroom -------
+if ! swapon --show | grep -q /swapfile; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# --- packages ------------------------------------------------------------------------
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q docker.io docker-compose-v2 git jq caddy
+snap install aws-cli --classic
+systemctl enable --now docker
+
+# --- the platform (Docker Compose) ---------------------------------------------------
+git clone --depth 1 --branch "${git_ref}" https://github.com/LavaDrake-sta/sentinelops.git /opt/sentinelops
+cd /opt/sentinelops
+# The database password is generated here and never leaves this machine.
+umask 077
+cat > .env <<EOF
+POSTGRES_USER=sentinel
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+POSTGRES_DB=sentinelops
+ENVIRONMENT=production
+LOG_LEVEL=INFO
+PUBLIC_API_URL=$API_URL
+EOF
+umask 022
+echo "== building and starting containers $(date -Is)"
+docker compose up -d --build --wait
+
+# --- Caddy: HTTPS (Let's Encrypt) + access control -----------------------------------
+cat > /etc/caddy/Caddyfile <<EOF
+$DOMAIN {
+	encode gzip
+
+	# Agents and the installer: public, authenticated by their own tokens.
+	@public path /api/agent/* /api/install.sh /api/health
+	handle @public {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# Dashboard and management API: admin network only (user login arrives in Phase 8).
+	@admin remote_ip $ADMIN_CIDR
+	handle @admin {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	handle {
+		respond "Forbidden" 403
+	}
+}
+EOF
+systemctl restart caddy
+
+echo "== waiting for the TLS certificate $(date -Is)"
+for _ in $(seq 1 60); do
+  curl -sf "$API_URL/api/health" >/dev/null && break
+  sleep 10
+done
+
+api() { curl -sf -H 'Content-Type: application/json' "http://127.0.0.1:8000$1" "$${@:2}"; }
+
+# --- web fleet: a group + a join token, published encrypted in Parameter Store --------
+GROUP_ID=$(api /api/v1/server-groups -X POST \
+  -d '{"name":"web","description":"Demo nginx fleet","min_healthy_servers":${web_server_count}}' | jq -r .id)
+JOIN_TOKEN=$(api /api/v1/enrollment-tokens -X POST \
+  -d "{\"group_id\":\"$GROUP_ID\",\"labels\":{\"role\":\"web\",\"cloud\":\"aws\"},\"max_uses\":${web_server_count + 2},\"expires_in_hours\":24,\"description\":\"terraform bootstrap\"}" \
+  | jq -r .token)
+aws ssm put-parameter --region "$REGION" --name "$PARAM" --type SecureString \
+  --overwrite --value "$JOIN_TOKEN" >/dev/null
+echo "== join token published to $PARAM"
+
+# --- the control plane monitors itself, onboarded with a per-server token ------------
+PLATFORM_ID=$(api /api/v1/server-groups -X POST \
+  -d '{"name":"platform","description":"SentinelOps itself"}' | jq -r .id)
+SERVER_ID=$(api /api/v1/servers -X POST \
+  -d "{\"name\":\"control-plane\",\"group_id\":\"$PLATFORM_ID\",\"labels\":{\"role\":\"platform\",\"cloud\":\"aws\"}}" \
+  | jq -r .id)
+AGENT_TOKEN=$(api "/api/v1/servers/$SERVER_ID/agent-token" -X POST | jq -r .token)
+curl -sf http://127.0.0.1:8000/api/install.sh | bash -s -- \
+  --api-url "$API_URL" --token "$AGENT_TOKEN" \
+  --services docker,caddy --processes postgres,uvicorn
+
+echo "== bootstrap finished $(date -Is) - dashboard: $API_URL"

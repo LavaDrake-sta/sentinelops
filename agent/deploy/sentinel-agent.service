@@ -8,11 +8,16 @@ Wants=network-online.target
 Type=simple
 User=sentinel-agent
 Group=sentinel-agent
+# journald access for log shipping; adm for /var/log/* files such as nginx's
+SupplementaryGroups=systemd-journal adm
 ExecStart=/opt/sentinelops-agent/venv/bin/sentinel-agent --config /etc/sentinelops/agent.yaml
 Restart=on-failure
 RestartSec=10
 # SIGTERM -> the agent stops its loop immediately (Event.wait is interrupted)
 TimeoutStopSec=15
+# /run/sentinelops (lock file) and /var/lib/sentinelops (journald cursor, file offsets)
+RuntimeDirectory=sentinelops
+StateDirectory=sentinelops
 
 # --- Resource limits: enforce the "negligible overhead" requirement ---
 MemoryMax=100M

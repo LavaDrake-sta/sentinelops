@@ -23,9 +23,30 @@ collect ─► bounded buffer ─► send in chunks ─► API
 | Uptime | seconds since boot |
 | Processes | per watched name: running?, instance count, CPU %, RSS |
 | systemd units | load, active and sub state per watched unit |
+| **Logs** | warnings and errors from journald (all units and the kernel), application log files (rotation-aware tailing), and the agent itself |
 
 If one collector fails, the snapshot is still sent and the failure is listed in
 `collector_errors`.
+
+## One agent per machine
+
+- **Machine identity:** the agent reports a stable machine id (`/etc/machine-id` on
+  Linux, `MachineGuid` on Windows). The API binds the token to the first machine that uses
+  it and refuses a second machine presenting the same token, for example a cloned VM. It
+  also raises a critical alert when that happens.
+- **Single instance:** the agent takes an OS file lock at start-up, so a second copy on
+  the same machine exits immediately (exit code 3).
+
+## Joining a group automatically
+
+```bash
+sentinel-agent enroll --api-url https://ops.example.com \
+    --join-token sk_join_... --token-file /etc/sentinelops/agent.token
+```
+
+A *join token* can be shared, for example baked into a cloud-init script for an
+auto-scaling group. Each machine trades it for its own permanent token. The token file
+is created with mode `0600`.
 
 ## Design choices
 
@@ -56,7 +77,20 @@ $env:SENTINEL_AGENT_PROCESSES="python,code"
 .venv\Scripts\python.exe -m sentinel_agent --once
 ```
 
-## Install on Ubuntu
+## Install on Ubuntu (one line)
+
+The dashboard (or `POST /api/v1/servers/{id}/agent-token`) gives you the full command:
+
+```bash
+curl -fsSL https://ops.example.com/api/install.sh | sudo bash -s -- \
+  --api-url https://ops.example.com --token sk_agent_... \
+  --services nginx,ssh --log-files /var/log/nginx/error.log
+```
+
+Use `--join-token sk_join_...` instead of `--token` to self-enroll into a group. The script
+does everything listed below, and is safe to re-run.
+
+## Install on Ubuntu (manually)
 
 ```bash
 # 1. service user and code

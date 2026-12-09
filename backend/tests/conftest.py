@@ -31,6 +31,8 @@ def settings() -> Settings:
         log_level="WARNING",
         database_url=TEST_DATABASE_URL,
         readiness_timeout_seconds=0.2,
+        background_jobs_enabled=False,
+        public_api_url="https://ops.example.com",
     )
 
 

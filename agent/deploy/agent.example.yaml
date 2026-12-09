@@ -25,3 +25,9 @@ collection:
   processes: [nginx, postgres]
   services: [nginx, ssh, cron]          # ".service" is added when no unit type is given
   # ignored_filesystems / ignored_interface_prefixes have sensible defaults
+
+# Log shipping: warnings and errors only.
+logs:
+  journald: true                        # all systemd units + kernel
+  files: [/var/log/nginx/error.log]     # application log files to tail (rotation-aware)
+  agent: true                           # the agent's own warnings
