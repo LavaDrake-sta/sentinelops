@@ -53,6 +53,7 @@ describe("FleetPage", () => {
       },
       "GET /api/v1/fleet/vitals": [
         { server_id: "a", collected_at: "2026-12-01T10:00:00Z", cpu_percent: 12, memory_percent: 40, disk_max_percent: 91 },
+        { server_id: "b", collected_at: "2026-12-01T09:00:00Z", cpu_percent: 5, memory_percent: 30, disk_max_percent: 20 },
       ],
     });
 
@@ -64,6 +65,7 @@ describe("FleetPage", () => {
     expect(screen.getByRole("link", { name: /web-1/ })).toHaveAttribute("href", "/servers/a");
     expect(screen.getByText("91%")).toBeInTheDocument();
     expect(screen.getByText("Waiting for the agent's first report.")).toBeInTheDocument();
+    expect(screen.getByText("Last report never. Values below are from then.")).toBeInTheDocument();
   });
 
   it("explains a failed load", async () => {

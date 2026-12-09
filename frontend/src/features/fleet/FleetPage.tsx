@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useFleetSummary, useFleetVitals, useServers } from "../../api/queries";
 import type { GroupHealth, Server, ServerVitals, StatusCounts } from "../../api/types";
 import { StatusLamp } from "../../components/StatusLamp";
-import { formatPercent } from "../../lib/format";
+import { formatAgo, formatPercent } from "../../lib/format";
 
 const UNGROUPED = "__ungrouped__";
 
@@ -43,19 +43,23 @@ function Meter({ label, value }: { label: string; value: number | null | undefin
 }
 
 function ServerLamp({ server, vitals }: { server: Server; vitals: ServerVitals | undefined }) {
+  const offline = server.status === "offline";
   return (
     <li>
       <Link
         to={`/servers/${server.id}`}
-        className="group flex h-full flex-col gap-3 bg-surface p-4 transition-colors hover:bg-paper/60"
+        className="group flex h-full flex-col gap-3 rounded-md border border-rule bg-surface p-4 transition-colors hover:border-ink/40"
       >
         <span className="flex items-center gap-2.5">
           <StatusLamp status={server.status} size="md" />
           <span className="truncate font-bold group-hover:underline">{server.name}</span>
           <span className="ml-auto text-xs text-muted">{server.environment}</span>
         </span>
+        {offline && vitals && (
+          <span className="text-sm">Last report {formatAgo(server.agent?.last_seen_at)}. Values below are from then.</span>
+        )}
         {vitals ? (
-          <span className="flex flex-col gap-1.5">
+          <span className={`flex flex-col gap-1.5 ${offline ? "opacity-45 grayscale" : ""}`}>
             <Meter label="CPU" value={vitals.cpu_percent} />
             <Meter label="RAM" value={vitals.memory_percent} />
             <Meter label="Disk" value={vitals.disk_max_percent} />
@@ -96,8 +100,8 @@ function Rack({
         <p className="rounded-md border border-dashed border-rule p-4 text-sm text-muted">No servers in this group.</p>
       ) : (
         <ul
-          className={`grid gap-px overflow-hidden rounded-md border bg-rule sm:grid-cols-2 lg:grid-cols-3 ${
-            degraded ? "border-critical" : "border-rule"
+          className={`grid gap-2 sm:grid-cols-2 lg:grid-cols-3 ${
+            degraded ? "rounded-lg border-l-4 border-critical pl-3" : ""
           }`}
         >
           {servers.map((server) => (

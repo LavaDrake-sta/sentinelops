@@ -18,7 +18,7 @@ const RANGES: { value: TimeRange; label: string }[] = [
 
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
       <dt className="text-xs text-muted">{term}</dt>
       <dd>{children}</dd>
     </div>
@@ -122,7 +122,13 @@ export function ServerPage() {
           <Fact term="Last report">{formatAgo(s.agent?.last_seen_at)}</Fact>
           <Fact term="Uptime">{formatUptime(latest.data?.uptime_seconds)}</Fact>
           <Fact term="System">
-            {s.agent?.platform ? `${s.agent.platform} ${s.agent.platform_release ?? ""}` : "Unknown"}
+            {s.agent?.platform ? (
+              <span className="block truncate" title={`${s.agent.platform} ${s.agent.platform_release ?? ""}`}>
+                {s.agent.platform} {s.agent.platform_release?.split("-")[0]}
+              </span>
+            ) : (
+              "Unknown"
+            )}
           </Fact>
           <Fact term="Agent">{s.agent?.agent_version ? `v${s.agent.agent_version}` : "Not installed"}</Fact>
         </dl>

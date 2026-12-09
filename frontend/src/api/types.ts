@@ -168,7 +168,7 @@ export interface LogEntry {
 
 export interface LogPage {
   items: LogEntry[];
-  next_before_id: number | null;
+  next_cursor: string | null;
 }
 
 export interface AgentToken {

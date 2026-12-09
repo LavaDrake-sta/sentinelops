@@ -327,19 +327,37 @@ async def test_long_log_messages_are_truncated(api: AsyncClient) -> None:
     assert len(item["message"]) == 8192
 
 
-async def test_logs_keyset_pagination(api: AsyncClient) -> None:
+async def test_logs_are_newest_first_by_log_time_with_cursor_paging(api: AsyncClient) -> None:
     server = await new_server(api)
     token = await issue_token(api, server["id"])
-    await push_logs(api, token, [log_entry(str(i), message=f"line {i}") for i in range(5)])
+    base_time = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
+    # Shipped newest-first (as after an outage) and with two lines in the same second:
+    # the order must follow logged_at, with id only breaking the tie.
+    times = {0: 0, 1: 60, 2: 60, 3: 120, 4: 180}
+    entries = [
+        log_entry(str(i), message=f"line {i}", at=base_time + timedelta(seconds=times[i]))
+        for i in reversed(range(5))
+    ]
+    await push_logs(api, token, entries)
     base = f"/api/v1/servers/{server['id']}/logs"
 
     page1 = (await api.get(base, params={"limit": 2})).json()
-    page2 = (await api.get(base, params={"limit": 2, "before_id": page1["next_before_id"]})).json()
-    page3 = (await api.get(base, params={"limit": 2, "before_id": page2["next_before_id"]})).json()
+    page2 = (await api.get(base, params={"limit": 2, "cursor": page1["next_cursor"]})).json()
+    page3 = (await api.get(base, params={"limit": 2, "cursor": page2["next_cursor"]})).json()
 
     seen = [e["message"] for p in (page1, page2, page3) for e in p["items"]]
-    assert seen == [f"line {i}" for i in (4, 3, 2, 1, 0)]
-    assert page3["next_before_id"] is None
+    assert seen[0] == "line 4" and seen[1] == "line 3" and seen[-1] == "line 0"
+    assert sorted(seen[2:4]) == ["line 1", "line 2"]
+    assert len(set(seen)) == 5
+    assert page3["next_cursor"] is None
+
+
+async def test_invalid_logs_cursor_is_a_clear_400(api: AsyncClient) -> None:
+    server = await new_server(api)
+    response = await api.get(f"/api/v1/servers/{server['id']}/logs", params={"cursor": "garbage!"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "bad_request"
 
 
 # ---------------------------------------------------------------- heartbeat + retention

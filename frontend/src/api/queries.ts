@@ -83,15 +83,15 @@ export function useSeries(id: string, metric: SeriesMetric, range: TimeRange) {
 export function useLogs(id: string, filters: LogFilters) {
   return useInfiniteQuery({
     queryKey: keys.serverLogs(id, filters),
-    initialPageParam: null as number | null,
+    initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({ limit: "50" });
       if (filters.level) params.set("level", filters.level);
       if (filters.source) params.set("source", filters.source);
       if (filters.q.trim()) params.set("q", filters.q.trim());
-      if (pageParam !== null) params.set("before_id", String(pageParam));
+      if (pageParam !== null) params.set("cursor", pageParam);
       return apiGet<LogPage>(`/v1/servers/${id}/logs?${params.toString()}`);
     },
-    getNextPageParam: (last) => last.next_before_id,
+    getNextPageParam: (last) => last.next_cursor,
   });
 }

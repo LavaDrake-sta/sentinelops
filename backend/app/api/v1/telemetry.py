@@ -56,7 +56,9 @@ async def get_logs(
     level: Annotated[LogLevel | None, Query(description="minimum level")] = None,
     source: LogSource | None = None,
     q: Annotated[str | None, Query(max_length=200, description="full-text search")] = None,
-    before_id: Annotated[int | None, Query(ge=1)] = None,
+    cursor: Annotated[
+        str | None, Query(max_length=200, description="next_cursor of the previous page")
+    ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> LogPage:
     return await telemetry.server_logs(
@@ -65,6 +67,6 @@ async def get_logs(
         min_level=level,
         source=source,
         search=q,
-        before_id=before_id,
+        cursor=cursor,
         limit=limit,
     )

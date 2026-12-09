@@ -13,9 +13,9 @@ describe("LogsPanel", () => {
   it("shows log lines, including Hebrew text, and loads older pages", async () => {
     const calls = stubApi({
       [PATH]: (url: URL) =>
-        url.searchParams.get("before_id") === "5"
-          ? { items: [logEntry({ id: 4, message: "older line" })], next_before_id: null }
-          : { items: [logEntry({ id: 5, message: "שגיאה בחיבור למסד" })], next_before_id: 5 },
+        url.searchParams.get("cursor") === "page-2"
+          ? { items: [logEntry({ id: 4, message: "older line" })], next_cursor: null }
+          : { items: [logEntry({ id: 5, message: "שגיאה בחיבור למסד" })], next_cursor: "page-2" },
     });
 
     renderPage(<LogsPanel serverId="s1" />);
@@ -28,7 +28,7 @@ describe("LogsPanel", () => {
   });
 
   it("sends the chosen filters to the API", async () => {
-    const calls = stubApi({ [PATH]: { items: [], next_before_id: null } });
+    const calls = stubApi({ [PATH]: { items: [], next_cursor: null } });
 
     renderPage(<LogsPanel serverId="s1" />);
     await screen.findByText(/No warnings or errors/);
