@@ -44,8 +44,9 @@ done
 command -v systemctl >/dev/null || die "systemd is required"
 
 PYTHON=$(command -v python3 || true)
-[[ -n "$PYTHON" ]] && "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 12))' \
-  || die "Python 3.12+ is required (Ubuntu 24.04 ships it)"
+if [[ -z "$PYTHON" ]] || ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
+  die "Python 3.12+ is required (Ubuntu 24.04 ships it)"
+fi
 
 log "Installing prerequisites"
 if command -v apt-get >/dev/null; then
@@ -78,9 +79,14 @@ fi
 chown root:"$SERVICE_USER" "$TOKEN_FILE"
 chmod 0640 "$TOKEN_FILE"
 
-to_yaml_list() { # "a,b" -> [a, b]
-  local IFS=','; local -a items=($1); local out=""
-  for i in "${items[@]}"; do i="${i// /}"; [[ -n "$i" ]] && out+="${out:+, }\"$i\""; done
+to_yaml_list() { # "a,b" -> ["a", "b"]
+  local -a items=()
+  local out="" i
+  IFS=',' read -r -a items <<< "$1"
+  for i in "${items[@]}"; do
+    i="${i// /}"
+    [[ -n "$i" ]] && out+="${out:+, }\"$i\""
+  done
   echo "[${out}]"
 }
 
