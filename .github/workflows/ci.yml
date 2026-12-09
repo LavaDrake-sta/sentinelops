@@ -48,6 +48,10 @@ jobs:
         run: mypy
       - name: Migrations apply cleanly
         run: alembic upgrade head
+      - name: Models and migrations are in sync
+        run: alembic check
+      - name: Migrations are reversible
+        run: alembic downgrade base && alembic upgrade head
       - name: Tests (unit + integration)
         run: pytest
 

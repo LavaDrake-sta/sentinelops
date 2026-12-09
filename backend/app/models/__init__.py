@@ -1,5 +1,43 @@
 """ORM models.
 
 Every model module must be imported here so `Base.metadata` sees it; Alembic's
-env.py imports this package before autogenerating migrations. Models arrive in Phase 4.
+env.py imports this package before autogenerating migrations.
 """
+
+from app.models.alerts import Alert, AlertRule
+from app.models.audit import AuditLog
+from app.models.logs import LogEntry
+from app.models.metrics import (
+    CpuMetric,
+    DiskMetric,
+    MemoryMetric,
+    MetricSnapshot,
+    NetworkMetric,
+    ProcessMetric,
+    ServiceStatusMetric,
+)
+from app.models.recovery import RecoveryAction, RecoveryActionType, ServerRecoveryTarget
+from app.models.server import Agent, EnrollmentToken, Server, ServerGroup
+from app.models.user import User
+
+__all__ = [
+    "Agent",
+    "Alert",
+    "AlertRule",
+    "AuditLog",
+    "CpuMetric",
+    "DiskMetric",
+    "EnrollmentToken",
+    "LogEntry",
+    "MemoryMetric",
+    "MetricSnapshot",
+    "NetworkMetric",
+    "ProcessMetric",
+    "RecoveryAction",
+    "RecoveryActionType",
+    "Server",
+    "ServerGroup",
+    "ServerRecoveryTarget",
+    "ServiceStatusMetric",
+    "User",
+]

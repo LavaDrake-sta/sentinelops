@@ -10,6 +10,8 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+ASYNC_DRIVERS = ("postgresql+asyncpg://", "postgresql+psycopg://")
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
@@ -28,8 +30,9 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def _require_async_driver(cls, value: str) -> str:
-        if not value.startswith("postgresql+asyncpg://"):
-            raise ValueError("DATABASE_URL must use the postgresql+asyncpg:// scheme")
+        # asyncpg in production; psycopg (v3, async mode) is also accepted.
+        if not value.startswith(ASYNC_DRIVERS):
+            raise ValueError("DATABASE_URL must use an async driver: postgresql+asyncpg://")
         return value
 
 
