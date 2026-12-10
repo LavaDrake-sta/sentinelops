@@ -14,6 +14,7 @@ indexes bigger, and these rows are never addressed individually in URLs.
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -28,8 +29,9 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, REAL
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, REAL
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -61,6 +63,11 @@ class MetricSnapshot(Base):
     uptime_seconds: Mapped[int] = mapped_column(BigInteger)
     collector_errors: Mapped[list[str]] = mapped_column(
         ARRAY(String(32)), default=list, server_default="{}"
+    )
+    # The heaviest processes at that moment (agent >= 0.3). JSONB, not a table: it is
+    # only ever read whole, for one snapshot, when an incident is pinned.
+    top_processes: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
     )
 
     __table_args__ = (

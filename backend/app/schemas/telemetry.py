@@ -7,7 +7,15 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.models.enums import LogLevel, LogSource
-from app.schemas.agent_api import CpuIn, DiskIn, MemoryIn, NetworkIn, ProcessIn, ServiceIn
+from app.schemas.agent_api import (
+    CpuIn,
+    DiskIn,
+    MemoryIn,
+    NetworkIn,
+    ProcessIn,
+    ServiceIn,
+    TopProcessIn,
+)
 from app.schemas.common import ORMModel
 
 TimeRange = Literal["1h", "6h", "24h", "7d"]
@@ -25,6 +33,7 @@ class LatestState(BaseModel):
     network: list[NetworkIn] = []
     processes: list[ProcessIn] = []
     services: list[ServiceIn] = []
+    top_processes: list[TopProcessIn] = []
     collector_errors: list[str] = []
 
 
@@ -82,6 +91,7 @@ class GroupHealth(BaseModel):
 class FleetSummary(BaseModel):
     servers: StatusCounts
     active_alerts: int
+    pending_incidents: int = 0
     groups: list[GroupHealth]
 
 

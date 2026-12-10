@@ -26,6 +26,7 @@ class AlertRead(ORMModel):
     server_name: str | None = None
     group_id: uuid.UUID | None
     group_name: str | None = None
+    incident_id: uuid.UUID | None = None
     resource_key: str
     status: AlertStatus
     severity: Severity

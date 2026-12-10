@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.alerts.conditions import Target, evaluate_rule, group_members, load_targets
+from app.alerts.incidents import complete_incident_logs, pin_incident
 from app.models.alerts import Alert, AlertRule
 from app.models.enums import AlertKind, AlertMetric, AlertStatus, ServerStatus, Severity
 from app.models.server import Server, ServerGroup
@@ -219,6 +220,20 @@ async def evaluate_all(session: AsyncSession, *, now: datetime | None = None) ->
         )
         if alert_id is not None:
             report.opened.append(AlertChange(alert_id, w.title, w.severity, w.server_id))
+            if w.server_id is not None:
+                await pin_incident(
+                    session,
+                    alert_id=alert_id,
+                    server_id=w.server_id,
+                    severity=w.severity,
+                    title=w.title,
+                    rule_name=w.rule.name if w.rule else None,
+                    metric=w.rule.metric.value if w.rule else None,
+                    trigger_value=w.value,
+                    threshold=w.rule.threshold if w.rule else None,
+                    at=now,
+                )
+    await complete_incident_logs(session, now)
     await session.flush()
 
     report.status_changed = await _sync_server_statuses(session)

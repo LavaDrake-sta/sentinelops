@@ -69,7 +69,11 @@ class Server(UUIDPrimaryKey, Timestamps, Base):
     recovery_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     group: Mapped[ServerGroup | None] = relationship(back_populates="servers")
-    agents: Mapped[list["Agent"]] = relationship(back_populates="server")
+    # The database cascades the delete (ondelete=CASCADE); without this the ORM would try
+    # to set agents.server_id to NULL first and violate NOT NULL.
+    agents: Mapped[list["Agent"]] = relationship(
+        back_populates="server", cascade="all, delete-orphan", passive_deletes=True
+    )
 
     __table_args__ = (
         Index("ix_servers_labels", labels, postgresql_using="gin"),

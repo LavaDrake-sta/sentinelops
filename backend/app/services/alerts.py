@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.models.alerts import Alert, AlertRule
 from app.models.enums import AlertStatus, Severity
+from app.models.incidents import Incident
 from app.models.server import Server, ServerGroup
 from app.schemas.alerts import (
     AlertRead,
@@ -53,9 +54,10 @@ async def list_alerts(
         else [func.coalesce(Alert.resolved_at, Alert.opened_at).desc()]
     )
     rows = await session.execute(
-        select(Alert, Server.name, ServerGroup.name)
+        select(Alert, Server.name, ServerGroup.name, Incident.id)
         .outerjoin(Server, Server.id == Alert.server_id)
         .outerjoin(ServerGroup, ServerGroup.id == Alert.group_id)
+        .outerjoin(Incident, Incident.alert_id == Alert.id)
         .where(*conditions)
         .order_by(*order, Alert.id)
         .limit(limit)
@@ -63,9 +65,13 @@ async def list_alerts(
     )
     items = [
         AlertRead.model_validate(alert).model_copy(
-            update={"server_name": server_name, "group_name": group_name}
+            update={
+                "server_name": server_name,
+                "group_name": group_name,
+                "incident_id": incident_id,
+            }
         )
-        for alert, server_name, group_name in rows.all()
+        for alert, server_name, group_name, incident_id in rows.all()
     ]
     return Page(items=items, total=int(total or 0), limit=limit, offset=offset)
 

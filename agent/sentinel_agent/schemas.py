@@ -66,6 +66,19 @@ class ProcessMetrics(BaseModel):
     memory_rss_bytes: int = Field(ge=0)
 
 
+class TopProcess(BaseModel):
+    """One of the heaviest processes at collection time (by CPU or by memory)."""
+
+    pid: int = Field(ge=0)
+    name: str
+    username: str | None
+    status: str
+    cpu_percent: float = Field(ge=0, le=100, description="Share of the whole machine")
+    memory_rss_bytes: int = Field(ge=0)
+    threads: int | None = Field(default=None, ge=0)
+    started_at: float | None = Field(default=None, description="Unix time the process started")
+
+
 class ServiceStatus(BaseModel):
     name: str
     load_state: str
@@ -82,6 +95,7 @@ class Snapshot(BaseModel):
     network: list[NetworkMetrics]
     processes: list[ProcessMetrics]
     services: list[ServiceStatus]
+    top_processes: list[TopProcess] = Field(default_factory=list)
     collector_errors: list[str] = Field(
         default_factory=list, description="Collectors that failed during this cycle"
     )

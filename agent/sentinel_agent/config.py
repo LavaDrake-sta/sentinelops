@@ -40,6 +40,9 @@ class CollectionConfig(BaseModel):
 
     processes: list[str] = Field(default_factory=list, description="Process names to watch")
     services: list[str] = Field(default_factory=list, description="systemd units to watch")
+    top_processes: int = Field(
+        default=10, ge=0, le=50, description="Report the N heaviest processes by CPU and by memory"
+    )
     ignored_filesystems: list[str] = Field(
         default_factory=lambda: list(DEFAULT_IGNORED_FILESYSTEMS)
     )
@@ -134,6 +137,7 @@ _ENV_FIELDS: dict[str, tuple[tuple[str, ...], bool]] = {
     "LOG_LEVEL": (("log_level",), False),
     "PROCESSES": (("collection", "processes"), True),
     "SERVICES": (("collection", "services"), True),
+    "TOP_PROCESSES": (("collection", "top_processes"), False),
     "LOG_FILES": (("logs", "files"), True),
     "JOURNALD": (("logs", "journald"), False),
     "STATE_DIR": (("state_dir",), False),
