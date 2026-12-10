@@ -48,6 +48,21 @@ SERVICES = {
 }
 PROCESSES = {"web": [("nginx", 5, 0.12), ("gunicorn", 9, 0.9)], "db": [("postgres", 14, 6.0)]}
 
+# name, user, share of the server's CPU, memory GiB, threads
+TOP = {
+    "web": [
+        ("gunicorn", "shop", 0.55, 1.1, 9),
+        ("nginx", "www-data", 0.12, 0.08, 5),
+        ("node_exporter", "nobody", 0.02, 0.03, 6),
+        ("sentinel-agent", "sentinel-agent", 0.01, 0.05, 2),
+    ],
+    "db": [
+        ("postgres", "postgres", 0.7, 6.0, 14),
+        ("pgbouncer", "postgres", 0.05, 0.02, 1),
+        ("sentinel-agent", "sentinel-agent", 0.01, 0.05, 2),
+    ],
+}
+
 LOGS = {
     "web": [
         ("journald", "nginx.service", "warning", "upstream response is buffered to a temporary file"),
@@ -166,6 +181,19 @@ def snapshot(spec: dict[str, Any], t: datetime, rnd: random.Random, boot: dateti
         ],
         "services": [
             {"name": n, "load_state": "loaded", "active_state": a, "sub_state": s} for n, a, s in SERVICES.get(role, [])
+        ],
+        "top_processes": [
+            {
+                "pid": 1000 + i,
+                "name": name,
+                "username": user,
+                "status": "running",
+                "cpu_percent": round(min(99.0, cpu * share), 1),
+                "memory_rss_bytes": int(gib * GIB),
+                "threads": threads,
+                "started_at": boot.timestamp(),
+            }
+            for i, (name, user, share, gib, threads) in enumerate(TOP.get(role, []))
         ],
         "collector_errors": [],
     }

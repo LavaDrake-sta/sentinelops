@@ -32,6 +32,22 @@ function AlertsLink() {
   );
 }
 
+function IncidentsLink() {
+  const summary = useFleetSummary();
+  const count = summary.data?.pending_incidents ?? 0;
+  return (
+    <NavLink to="/incidents" className={navClass}>
+      Incidents
+      {count > 0 && (
+        <span className="ml-1.5 rounded-full bg-warning px-1.5 py-0.5 text-xs font-bold text-ink">
+          {count}
+          <span className="sr-only"> waiting for review</span>
+        </span>
+      )}
+    </NavLink>
+  );
+}
+
 export function Layout({ live, children }: { live: LiveState; children: ReactNode }) {
   return (
     <div className="min-h-screen">
@@ -49,6 +65,7 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
               Fleet
             </NavLink>
             <AlertsLink />
+            <IncidentsLink />
             <NavLink to="/servers/new" className={navClass}>
               Add server
             </NavLink>

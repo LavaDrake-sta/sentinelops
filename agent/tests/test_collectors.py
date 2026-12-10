@@ -183,3 +183,27 @@ def test_service_collector_is_a_no_op_without_systemd(path: str | None, running:
 
     assert collector.collect() == []
     assert collector.supported is False
+
+
+def test_top_processes_reports_heavy_processes_without_command_lines() -> None:
+    import os
+
+    from sentinel_agent.collectors.top_processes import TopProcessCollector
+
+    collector = TopProcessCollector(limit=1000)  # large: this test process must be included
+    collector.collect()  # first call primes cpu_percent
+    rows = collector.collect()
+
+    me = next(r for r in rows if r.pid == os.getpid())
+    assert me.memory_rss_bytes > 0
+    assert 0 <= me.cpu_percent <= 100
+    assert "cmdline" not in me.model_dump()
+
+
+def test_top_processes_is_the_union_of_top_cpu_and_top_memory() -> None:
+    from sentinel_agent.collectors.top_processes import TopProcessCollector
+
+    rows = TopProcessCollector(limit=3).collect()
+
+    assert 1 <= len(rows) <= 6
+    assert TopProcessCollector(limit=0).collect() == []

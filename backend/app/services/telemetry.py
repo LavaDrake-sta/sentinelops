@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.models.alerts import Alert
-from app.models.enums import AlertStatus, LogLevel, LogSource
+from app.models.enums import AlertStatus, IncidentStatus, LogLevel, LogSource
+from app.models.incidents import Incident
 from app.models.logs import LogEntry
 from app.models.metrics import (
     CpuMetric,
@@ -22,7 +23,15 @@ from app.models.metrics import (
     ServiceStatusMetric,
 )
 from app.models.server import Server, ServerGroup
-from app.schemas.agent_api import CpuIn, DiskIn, MemoryIn, NetworkIn, ProcessIn, ServiceIn
+from app.schemas.agent_api import (
+    CpuIn,
+    DiskIn,
+    MemoryIn,
+    NetworkIn,
+    ProcessIn,
+    ServiceIn,
+    TopProcessIn,
+)
 from app.schemas.telemetry import (
     FleetSummary,
     GroupHealth,
@@ -90,6 +99,7 @@ async def latest_state(session: AsyncSession, server_id: uuid.UUID) -> LatestSta
             ServiceIn.model_validate(r, from_attributes=True)
             for r in await rows(ServiceStatusMetric)
         ],
+        top_processes=[TopProcessIn.model_validate(p) for p in snap.top_processes],
         collector_errors=snap.collector_errors,
     )
 
@@ -263,6 +273,11 @@ async def fleet_summary(session: AsyncSession) -> FleetSummary:
     active_alerts = await session.scalar(
         select(func.count()).select_from(Alert).where(Alert.status != AlertStatus.RESOLVED)
     )
+    pending = await session.scalar(
+        select(func.count())
+        .select_from(Incident)
+        .where(Incident.status == IncidentStatus.PENDING_REVIEW)
+    )
     per_group = await session.execute(
         select(ServerGroup.id, Server.status, func.count(Server.id))
         .join(Server, Server.group_id == ServerGroup.id, isouter=True)
@@ -293,6 +308,7 @@ async def fleet_summary(session: AsyncSession) -> FleetSummary:
     return FleetSummary(
         servers=_counts([(s, n) for s, n in overall.all()]),
         active_alerts=int(active_alerts or 0),
+        pending_incidents=int(pending or 0),
         groups=groups,
     )
 

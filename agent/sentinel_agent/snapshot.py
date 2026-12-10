@@ -28,6 +28,7 @@ from sentinel_agent.collectors.services import (
     run_command,
     systemd_is_running,
 )
+from sentinel_agent.collectors.top_processes import TopProcessCollector
 from sentinel_agent.config import CollectionConfig
 from sentinel_agent.identity import read_machine_id
 from sentinel_agent.schemas import AgentInfo, Snapshot
@@ -62,6 +63,7 @@ class SnapshotCollector:
         self.disks = DiskCollector(config.ignored_filesystems, ps)
         self.network = NetworkCollector(config.ignored_interface_prefixes, ps)
         self.processes = ProcessCollector(config.processes, ps)
+        self.top_processes = TopProcessCollector(config.top_processes, ps)
         self.services = ServiceCollector(
             config.services, service_runner, systemctl_path, systemd_running
         )
@@ -87,5 +89,6 @@ class SnapshotCollector:
             network=safe(self.network.name, self.network.collect) or [],
             processes=safe(self.processes.name, self.processes.collect) or [],
             services=safe(self.services.name, self.services.collect) or [],
+            top_processes=safe(self.top_processes.name, self.top_processes.collect) or [],
             collector_errors=errors,
         )

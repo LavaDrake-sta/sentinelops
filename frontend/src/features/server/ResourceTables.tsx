@@ -1,4 +1,4 @@
-import type { Disk, ProcessInfo, ServiceInfo } from "../../api/types";
+import type { Disk, ProcessInfo, ServiceInfo, TopProcess } from "../../api/types";
 import { formatBytes, formatPercent } from "../../lib/format";
 
 function Table({ caption, head, children, empty }: {
@@ -93,6 +93,29 @@ export function ProcessesTable({ processes }: { processes: ProcessInfo[] }) {
           <td className="px-4 py-2 text-right">{p.instance_count}</td>
           <td className="px-4 py-2 text-right">{formatPercent(p.cpu_percent)}</td>
           <td className="px-4 py-2 text-right">{formatBytes(p.memory_rss_bytes)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+export function TopProcessesTable({ processes, caption = "Heaviest processes right now" }: { processes: TopProcess[]; caption?: string }) {
+  return (
+    <Table
+      caption={caption}
+      head={["Process", "User", "CPU", "Memory", "Threads"]}
+      empty={processes.length ? null : "The agent did not report processes (agent 0.3 or newer is needed)."}
+    >
+      {processes.map((p) => (
+        <tr key={p.pid}>
+          <th scope="row" className="px-4 py-2 text-left font-normal">
+            <span className="font-bold">{p.name}</span>
+            <span className="ml-2 text-xs text-muted">pid {p.pid}</span>
+          </th>
+          <td className="px-4 py-2 text-right text-muted">{p.username ?? "–"}</td>
+          <td className="px-4 py-2 text-right">{formatPercent(p.cpu_percent)}</td>
+          <td className="px-4 py-2 text-right">{formatBytes(p.memory_rss_bytes)}</td>
+          <td className="px-4 py-2 text-right">{p.threads ?? "–"}</td>
         </tr>
       ))}
     </Table>

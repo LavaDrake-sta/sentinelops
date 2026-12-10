@@ -71,6 +71,7 @@ export interface GroupHealth {
 export interface FleetSummary {
   servers: StatusCounts;
   active_alerts: number;
+  pending_incidents: number;
   groups: GroupHealth[];
 }
 
@@ -141,6 +142,7 @@ export interface LatestState {
   network: NetworkInterface[];
   processes: ProcessInfo[];
   services: ServiceInfo[];
+  top_processes: TopProcess[];
   collector_errors: string[];
 }
 
@@ -205,6 +207,7 @@ export interface Alert {
   server_name: string | null;
   group_id: string | null;
   group_name: string | null;
+  incident_id: string | null;
   resource_key: string;
   status: AlertStatus;
   severity: Severity;
@@ -236,3 +239,50 @@ export interface AlertRule {
 }
 
 export type AlertRuleInput = Omit<AlertRule, "id" | "active_alerts">;
+
+// ---- incidents ----
+
+export interface TopProcess {
+  pid: number;
+  name: string;
+  username: string | null;
+  status: string;
+  cpu_percent: number;
+  memory_rss_bytes: number;
+  threads: number | null;
+  started_at: number | null;
+}
+
+export type IncidentStatus = "pending_review" | "reviewed";
+
+export interface IncidentSummary {
+  id: string;
+  alert_id: string | null;
+  server_id: string | null;
+  server_name: string;
+  severity: Severity;
+  title: string;
+  rule_name: string | null;
+  metric: string | null;
+  trigger_value: number | null;
+  threshold: number | null;
+  occurred_at: string;
+  status: IncidentStatus;
+  reviewed_at: string | null;
+}
+
+export interface IncidentLogLine {
+  logged_at: string;
+  level: LogLevel;
+  source: LogSource;
+  source_name: string;
+  message: string;
+}
+
+export interface Incident extends IncidentSummary {
+  snapshot_at: string | null;
+  context: Omit<LatestState, "collected_at">;
+  logs: IncidentLogLine[];
+  logs_complete: boolean;
+  review_note: string | null;
+}

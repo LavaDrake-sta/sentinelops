@@ -501,3 +501,14 @@ async def test_fleet_vitals_has_the_latest_numbers_of_every_server(api: AsyncCli
     assert vitals[a["id"]]["cpu_percent"] == 80
     assert vitals[a["id"]]["disk_max_percent"] == 91
     assert vitals[b["id"]]["memory_percent"] == 33
+
+
+async def test_server_with_an_agent_and_data_can_be_deleted(api: AsyncClient) -> None:
+    # Regression: the ORM used to set agents.server_id to NULL before the delete.
+    server = await new_server(api)
+    token = await issue_token(api, server["id"])
+    await push(api, token, metrics_batch(every_15s(NOW - timedelta(minutes=1), 2)))
+
+    assert (await api.delete(f"/api/v1/servers/{server['id']}")).status_code == 204
+    assert (await api.get(f"/api/v1/servers/{server['id']}")).status_code == 404
+    assert (await push(api, token, metrics_batch([NOW]))).status_code == 401

@@ -27,6 +27,7 @@ def snapshot(
     disk: float = 55.0,
     sent: float = 1000.0,
     nginx_active: bool = True,
+    top_processes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     return {
         "collected_at": at.isoformat(),
@@ -88,6 +89,20 @@ def snapshot(
                 "active_state": "active" if nginx_active else "failed",
                 "sub_state": "running" if nginx_active else "failed",
             },
+        ],
+        "top_processes": top_processes
+        if top_processes is not None
+        else [
+            {
+                "pid": 4242,
+                "name": "python3",
+                "username": "app",
+                "status": "running",
+                "cpu_percent": cpu * 0.8,
+                "memory_rss_bytes": 300_000_000,
+                "threads": 8,
+                "started_at": BOOT.timestamp(),
+            }
         ],
         "collector_errors": [],
     }

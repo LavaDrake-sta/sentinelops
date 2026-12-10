@@ -6,6 +6,7 @@ env.py imports this package before autogenerating migrations.
 
 from app.models.alerts import Alert, AlertRule
 from app.models.audit import AuditLog
+from app.models.incidents import Incident
 from app.models.logs import LogEntry
 from app.models.metrics import (
     CpuMetric,
@@ -28,6 +29,7 @@ __all__ = [
     "CpuMetric",
     "DiskMetric",
     "EnrollmentToken",
+    "Incident",
     "LogEntry",
     "MemoryMetric",
     "MetricSnapshot",

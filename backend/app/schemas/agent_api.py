@@ -72,6 +72,17 @@ class ProcessIn(_Strict):
     memory_rss_bytes: NonNegative
 
 
+class TopProcessIn(_Strict):
+    pid: NonNegative
+    name: ShortText
+    username: ShortText | None
+    status: Annotated[str, StringConstraints(max_length=32)]
+    cpu_percent: float = Field(ge=0, le=100)
+    memory_rss_bytes: NonNegative
+    threads: NonNegative | None = None
+    started_at: float | None = None
+
+
 class ServiceIn(_Strict):
     name: ShortText
     load_state: Annotated[str, StringConstraints(max_length=32)]
@@ -88,6 +99,8 @@ class SnapshotIn(_Strict):
     network: list[NetworkIn] = Field(max_length=256)
     processes: list[ProcessIn] = Field(max_length=256)
     services: list[ServiceIn] = Field(max_length=256)
+    # Optional: agents before 0.3 do not send it.
+    top_processes: list[TopProcessIn] = Field(default_factory=list, max_length=100)
     collector_errors: list[Annotated[str, StringConstraints(max_length=32)]] = Field(
         default_factory=list, max_length=16
     )

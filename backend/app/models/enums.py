@@ -92,3 +92,8 @@ class ActorType(StrEnum):
     USER = "user"
     AGENT = "agent"
     SYSTEM = "system"
+
+
+class IncidentStatus(StrEnum):
+    PENDING_REVIEW = "pending_review"  # pinned: a person still has to look at it
+    REVIEWED = "reviewed"  # someone reviewed it and wrote what happened

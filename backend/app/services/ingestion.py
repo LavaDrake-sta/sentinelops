@@ -110,6 +110,7 @@ async def ingest_metrics(
                 collected_at=snap.collected_at,
                 uptime_seconds=snap.uptime_seconds,
                 collector_errors=snap.collector_errors,
+                top_processes=[p.model_dump() for p in snap.top_processes],
             )
             .on_conflict_do_nothing(index_elements=["server_id", "collected_at"])
             .returning(MetricSnapshot.id)

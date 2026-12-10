@@ -95,6 +95,13 @@ after its checks pass on a real machine.
 - [x] Alerts UI: active and resolved views, acknowledge/resolve, rule editing, alerts on the server page
 - [x] Engine tests with realistic scenarios: 103 backend tests in total
 
+## ✅ Incidents (extension of Phase 7)
+- [x] Agent 0.3.0 reports the heaviest processes (top N by CPU and by memory; no command lines)
+- [x] Every alert on a server pins an incident: load per component, disks, network, heaviest and
+      watched processes, services, log lines from 5 min before to 2 min after
+- [x] Pending until a person reviews it with a note; only then deletable (enforced by a DB trigger)
+- [x] Charts: rule limits as lines, points over the limit marked, incidents in range linked
+
 ## ⬜ Phase 7b — Host security monitoring
 A security module inside the existing agent (one agent per server; can be turned off).
 - [ ] Who is logged in and from where: active sessions with user, source IP and start time (SSH, SSM, console)

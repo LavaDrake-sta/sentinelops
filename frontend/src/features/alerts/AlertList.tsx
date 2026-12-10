@@ -63,6 +63,11 @@ export function AlertList({
                 )}
                 {alert.group_name && <span>Group {alert.group_name}</span>}
                 <span>{when(alert)}</span>
+                {alert.incident_id && (
+                  <Link to={`/incidents/${alert.incident_id}`} className="underline underline-offset-2">
+                    Incident
+                  </Link>
+                )}
               </p>
             </div>
             {!resolved && (
