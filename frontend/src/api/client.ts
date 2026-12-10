@@ -49,3 +49,7 @@ export function apiPost<T>(path: string, body?: unknown): Promise<T> {
 export function apiDelete(path: string): Promise<null> {
   return request<null>("DELETE", path);
 }
+
+export function apiPatch<T>(path: string, body: unknown): Promise<T> {
+  return request<T>("PATCH", path, body);
+}

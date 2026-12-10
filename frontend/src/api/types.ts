@@ -180,3 +180,59 @@ export interface AgentToken {
 export interface ApiErrorBody {
   error?: { code: string; message: string; details?: unknown };
 }
+
+// ---- alerts (Phase 7) ----
+
+export type Severity = "warning" | "critical";
+export type AlertStatus = "open" | "acknowledged" | "resolved";
+export type AlertState = "active" | "open" | "acknowledged" | "resolved" | "all";
+export type AlertMetric =
+  | "cpu_percent"
+  | "memory_percent"
+  | "disk_percent"
+  | "heartbeat"
+  | "service_down"
+  | "process_down"
+  | "error_log_rate";
+export type Comparison = "gt" | "gte" | "lt" | "lte";
+export type DetectionMethod = "threshold" | "anomaly";
+
+export interface Alert {
+  id: string;
+  kind: "rule" | "system";
+  rule_id: string | null;
+  server_id: string | null;
+  server_name: string | null;
+  group_id: string | null;
+  group_name: string | null;
+  resource_key: string;
+  status: AlertStatus;
+  severity: Severity;
+  title: string;
+  details: Record<string, unknown>;
+  trigger_value: number | null;
+  opened_at: string;
+  acknowledged_at: string | null;
+  resolved_at: string | null;
+}
+
+export interface AlertRule {
+  id: string;
+  name: string;
+  description: string | null;
+  metric: AlertMetric;
+  detection: DetectionMethod;
+  comparison: Comparison | null;
+  threshold: number | null;
+  sensitivity: number | null;
+  duration_seconds: number;
+  cooldown_seconds: number;
+  severity: Severity;
+  server_id: string | null;
+  group_id: string | null;
+  resource_filter: string | null;
+  enabled: boolean;
+  active_alerts: number;
+}
+
+export type AlertRuleInput = Omit<AlertRule, "id" | "active_alerts">;

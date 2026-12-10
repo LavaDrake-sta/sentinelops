@@ -60,7 +60,7 @@ describe("FleetPage", () => {
     renderPage(<FleetPage />);
 
     expect(await screen.findByRole("heading", { name: "shop-web" })).toBeInTheDocument();
-    expect(screen.getByText("1 of 2 healthy. Needs at least 2.")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 up. Needs at least 2.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Not in a group" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /web-1/ })).toHaveAttribute("href", "/servers/a");
     expect(screen.getByText("91%")).toBeInTheDocument();

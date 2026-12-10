@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 
+import { useFleetSummary } from "../api/queries";
 import { HealthBadge } from "../features/system/HealthBadge";
 import type { LiveState } from "../live/useLiveUpdates";
 
@@ -14,6 +15,22 @@ const LIVE_TEXT: Record<LiveState, string> = {
   live: "Live",
   offline: "Live updates paused",
 };
+
+function AlertsLink() {
+  const summary = useFleetSummary();
+  const count = summary.data?.active_alerts ?? 0;
+  return (
+    <NavLink to="/alerts" className={navClass}>
+      Alerts
+      {count > 0 && (
+        <span className="ml-1.5 rounded-full bg-critical px-1.5 py-0.5 text-xs font-bold text-white">
+          {count}
+          <span className="sr-only"> active</span>
+        </span>
+      )}
+    </NavLink>
+  );
+}
 
 export function Layout({ live, children }: { live: LiveState; children: ReactNode }) {
   return (
@@ -31,6 +48,7 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
             <NavLink to="/" end className={navClass}>
               Fleet
             </NavLink>
+            <AlertsLink />
             <NavLink to="/servers/new" className={navClass}>
               Add server
             </NavLink>
