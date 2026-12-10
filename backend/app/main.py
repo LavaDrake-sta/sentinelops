@@ -15,10 +15,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.api.router import api_router
+from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
+from app.core.ratelimit import AgentLimits
 from app.db.session import create_engine, create_sessionmaker
 from app.realtime.hub import Hub
 from app.workers.scheduler import Scheduler
@@ -57,6 +59,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.sessionmaker = sessionmaker
     app.state.hub = hub
+    app.state.agent_limits = AgentLimits(
+        agent_requests_per_minute=settings.agent_requests_per_minute,
+        auth_failures=settings.auth_failures_per_ip,
+        auth_failure_window_seconds=settings.auth_failure_window_seconds,
+    )
 
     if settings.cors_origins:
         app.add_middleware(
@@ -67,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_headers=["*"],
             expose_headers=[REQUEST_ID_HEADER],
         )
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
     # Added last => outermost: wraps CORS and the app, so every response gets an id.
     app.add_middleware(RequestContextMiddleware)
 

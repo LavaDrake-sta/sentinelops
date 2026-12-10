@@ -50,6 +50,11 @@ cat > /etc/caddy/Caddyfile <<EOF
 $DOMAIN {
 	encode gzip
 
+	# Refuse huge uploads before they reach the app (the API enforces the same cap).
+	request_body {
+		max_size 5MB
+	}
+
 	# Agents and the installer: public, authenticated by their own tokens.
 	@public path /api/agent/* /api/install.sh /api/health
 	handle @public {

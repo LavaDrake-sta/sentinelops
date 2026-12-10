@@ -4,12 +4,15 @@ Authenticated with the agent's bearer token, separately from user authentication
 an agent credential can only push data for its own server, nothing else.
 """
 
+import logging
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import RateLimitedError, UnauthorizedError
+from app.core.ratelimit import AgentLimits
 from app.db.session import get_session
 from app.models.server import Agent
 from app.realtime.hub import Hub
@@ -23,18 +26,49 @@ from app.schemas.agent_api import (
 from app.services.agents import authenticate_agent, enroll
 from app.services.ingestion import ingest_logs, ingest_metrics
 
-router = APIRouter(prefix="/agent/v1", tags=["agent"])
+logger = logging.getLogger(__name__)
+
+
+def limits_of(request: Request) -> AgentLimits:
+    limits: AgentLimits = request.app.state.agent_limits
+    return limits
+
+
+async def auth_failure_guard(request: Request) -> AsyncIterator[None]:
+    """Refuse an IP that keeps presenting bad credentials, before touching the database.
+
+    Every 401 from these endpoints (bad agent token, bad join token) costs that IP one
+    attempt; when they run out the IP gets 429 until the window refills.
+    """
+    limits = limits_of(request)
+    ip = client_ip(request) or "unknown"
+    wait = limits.auth_failures.blocked_for(ip)
+    if wait:
+        raise RateLimitedError("Too many failed authentication attempts", retry_after=wait)
+    try:
+        yield
+    except UnauthorizedError:
+        limits.auth_failures.take(ip)
+        logger.warning("agent_auth_failed", extra={"client_ip": ip, "path": request.url.path})
+        raise
+
+
+router = APIRouter(prefix="/agent/v1", tags=["agent"], dependencies=[Depends(auth_failure_guard)])
 
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 
 async def current_agent(
-    session: Session, authorization: Annotated[str | None, Header()] = None
+    request: Request, session: Session, authorization: Annotated[str | None, Header()] = None
 ) -> Agent:
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise UnauthorizedError("Missing bearer token")
-    return await authenticate_agent(session, token.strip())
+    agent = await authenticate_agent(session, token.strip())
+    wait = limits_of(request).per_agent.take(str(agent.id))
+    if wait:
+        raise RateLimitedError("This agent is sending too many requests", retry_after=wait)
+    return agent
 
 
 CurrentAgent = Annotated[Agent, Depends(current_agent)]

@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     metrics_retention_days: int = Field(default=7, ge=1)
     logs_retention_days: int = Field(default=14, ge=1)
 
+    # Abuse limits for the public agent endpoints (see app/core/ratelimit.py).
+    max_request_body_bytes: int = Field(default=5 * 1024 * 1024, ge=64 * 1024)
+    agent_requests_per_minute: int = Field(default=120, ge=1)
+    auth_failures_per_ip: int = Field(default=10, ge=1)
+    auth_failure_window_seconds: float = Field(default=300, gt=0)
+
     @field_validator("database_url")
     @classmethod
     def _require_async_driver(cls, value: str) -> str:
