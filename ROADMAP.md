@@ -75,6 +75,13 @@ after its checks pass on a real machine.
 - [x] Visual check of every page against real data, desktop and mobile; found and fixed a
       heartbeat bug (advisory lock leaked across pooled connections, so servers never went offline)
 
+## ✅ Hardening (between phases 6 and 7)
+- [x] Request body cap (5 MB) at every layer: Caddy, nginx and the API (413, also for chunked bodies)
+- [x] Rate limits on `/api/agent/*`: an IP that keeps sending bad tokens is locked out (429 +
+      `Retry-After`) before any database work; each agent has a request budget
+- [x] Client IPs taken from `X-Forwarded-For` only through private-network proxies (no spoofing)
+- [x] Threat model: [docs/security.md](docs/security.md)
+
 ## ⬜ Phase 7 — Alert engine
 - [ ] Threshold rules with duration (CPU > 90% for 5 min, disk > 90%, …)
 - [ ] Heartbeat missing, service down, process down, error-log rate
@@ -84,13 +91,23 @@ after its checks pass on a real machine.
 - [ ] Alerts UI: active list, history, ack/resolve, rule editing
 - [ ] Engine tests with realistic scenarios
 
+## ⬜ Phase 7b — Host security monitoring
+A security module inside the existing agent (one agent per server; can be turned off).
+- [ ] Who is logged in and from where: active sessions with user, source IP and start time (SSH, SSM, console)
+- [ ] Failed logins and brute force: many failures from one IP in a short window; `sudo` use and failures
+- [ ] New listening ports: a process starts listening on a port that was not open before
+- [ ] Sensitive file changes: `authorized_keys`, `/etc/passwd`, `/etc/shadow` (hash only), `sshd_config`, sudoers
+- [ ] Security events table and a **Security** tab per server; fleet-wide security view
+- [ ] Alert rules for each detection (feeds the Phase 7 engine)
+- [ ] Demo: failed SSH logins against a test server → brute-force alert with the attacker's IP
+
 ## ⬜ Phase 8 — Authentication and security
 - [ ] Users with Argon2id password hashing
 - [ ] JWT auth and roles: viewer, operator, admin
 - [ ] RBAC on every endpoint
-- [ ] Rate limiting
+- [ ] Rate limiting on login and the management API (agent endpoints: done in Hardening)
 - [ ] Audit logging of administrative actions
-- [ ] TLS via reverse proxy
+- [x] TLS via reverse proxy (Caddy + Let's Encrypt, see infra/aws)
 
 ## ⬜ Phase 9 — Controlled recovery
 - [ ] Per-server allowlist of actions and targets; off by default
