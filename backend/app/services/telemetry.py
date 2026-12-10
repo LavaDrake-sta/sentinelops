@@ -276,8 +276,10 @@ async def fleet_summary(session: AsyncSession) -> FleetSummary:
     groups = []
     for group in (await session.scalars(select(ServerGroup).order_by(ServerGroup.name))).all():
         counts = _counts(by_group.get(group.id, []))
+        # "Up" = serving traffic: healthy or merely warning (same rule as the alert engine).
         degraded = (
-            group.min_healthy_servers is not None and counts.healthy < group.min_healthy_servers
+            group.min_healthy_servers is not None
+            and counts.healthy + counts.warning < group.min_healthy_servers
         )
         groups.append(
             GroupHealth(

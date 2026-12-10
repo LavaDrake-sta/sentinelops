@@ -13,6 +13,9 @@ from datetime import timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.alerts.defaults import ensure_default_rules
+from app.alerts.engine import EngineReport, evaluate_all
+from app.alerts.notify import send_webhook
 from app.core.config import Settings
 from app.realtime.hub import Hub
 from app.services.monitoring import mark_offline_servers, purge_old_data
@@ -21,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 HEARTBEAT_LOCK_ID = 7_210_001
 RETENTION_LOCK_ID = 7_210_002
+ALERTS_LOCK_ID = 7_210_003
 
 Job = Callable[[AsyncSession], Awaitable[object]]
 
@@ -92,8 +96,25 @@ class Scheduler:
                 ),
             )
 
+        async def alerts() -> None:
+            reports: list[EngineReport] = []
+
+            async def job(session: AsyncSession) -> None:
+                await ensure_default_rules(session)
+                reports.append(await evaluate_all(session))
+
+            await run_locked(self._sessionmaker, ALERTS_LOCK_ID, job)
+            for report in reports:
+                if report.opened or report.resolved:
+                    await self._hub.publish({"type": "alerts.changed"})
+                if report.status_changed:
+                    await self._hub.publish({"type": "fleet.changed"})
+                if s.alert_webhook_url:
+                    await send_webhook(s.alert_webhook_url, report)
+
         self._tasks = [
             asyncio.create_task(_every(s.heartbeat_check_interval_seconds, "heartbeat", heartbeat)),
+            asyncio.create_task(_every(s.alert_evaluation_interval_seconds, "alerts", alerts)),
             asyncio.create_task(_every(s.retention_interval_seconds, "retention", retention)),
         ]
         logger.info("scheduler_started")

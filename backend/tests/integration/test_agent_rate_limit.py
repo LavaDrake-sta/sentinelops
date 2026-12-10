@@ -9,6 +9,8 @@ from app.core.config import Settings
 from tests.integration.factories import metrics_batch
 from tests.integration.test_ingestion import issue_token, new_server
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.fixture
 def settings(settings: Settings) -> Settings:

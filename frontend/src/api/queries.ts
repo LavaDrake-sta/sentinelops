@@ -4,6 +4,9 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { apiGet } from "./client";
 import type {
+  Alert,
+  AlertRule,
+  AlertState,
   FleetSummary,
   LatestState,
   LogLevel,
@@ -29,6 +32,9 @@ export const keys = {
   serverSeries: (id: string, metric: SeriesMetric, range: TimeRange) =>
     ["server", id, "series", metric, range] as const,
   serverLogs: (id: string, filters: LogFilters) => ["server", id, "logs", filters] as const,
+  alerts: ["alerts"] as const,
+  alertList: (state: AlertState, serverId: string | null) => ["alerts", "list", state, serverId] as const,
+  alertRules: ["alerts", "rules"] as const,
 };
 
 export interface LogFilters {
@@ -94,4 +100,17 @@ export function useLogs(id: string, filters: LogFilters) {
     },
     getNextPageParam: (last) => last.next_cursor,
   });
+}
+
+export function useAlerts(state: AlertState, serverId: string | null = null, limit = 100) {
+  const params = new URLSearchParams({ state, limit: String(limit) });
+  if (serverId) params.set("server_id", serverId);
+  return useQuery({
+    queryKey: keys.alertList(state, serverId),
+    queryFn: () => apiGet<Page<Alert>>(`/v1/alerts?${params.toString()}`),
+  });
+}
+
+export function useAlertRules() {
+  return useQuery({ queryKey: keys.alertRules, queryFn: () => apiGet<AlertRule[]>("/v1/alert-rules") });
 }

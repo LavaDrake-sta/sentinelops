@@ -82,14 +82,18 @@ after its checks pass on a real machine.
 - [x] Client IPs taken from `X-Forwarded-For` only through private-network proxies (no spoofing)
 - [x] Threat model: [docs/security.md](docs/security.md)
 
-## ⬜ Phase 7 — Alert engine
-- [ ] Threshold rules with duration (CPU > 90% for 5 min, disk > 90%, …)
-- [ ] Heartbeat missing, service down, process down, error-log rate
-- [ ] Group rules: fewer than N healthy servers
-- [ ] **Anomaly detection**: per-server baselines by hour of week, z-score rules
-- [ ] Dedup, cooldown, lifecycle: open → acknowledged → resolved; recovery notifications
-- [ ] Alerts UI: active list, history, ack/resolve, rule editing
-- [ ] Engine tests with realistic scenarios
+## ✅ Phase 7 — Alert engine
+- [x] Threshold rules with duration (CPU > 90% for 5 min, disk > 85%, …): every sample in the window
+      must breach and the window must be covered, so one hot sample never fires
+- [x] Heartbeat missing, service down, process down, error-log rate
+- [x] Group rule: an application below its minimum of servers up
+- [x] **Anomaly detection**: robust z-score (median/MAD) against the server's own last 24 h,
+      with floors so quiet servers do not alert on tiny changes
+- [x] Dedup (partial unique index), cooldown, lifecycle open → acknowledged → resolved,
+      automatic resolve; alerts of an offline server are kept (missing data is not recovery)
+- [x] Server status follows the worst active alert; optional Slack/Discord-compatible webhook
+- [x] Alerts UI: active and resolved views, acknowledge/resolve, rule editing, alerts on the server page
+- [x] Engine tests with realistic scenarios: 103 backend tests in total
 
 ## ⬜ Phase 7b — Host security monitoring
 A security module inside the existing agent (one agent per server; can be turned off).

@@ -2,10 +2,13 @@
 
 import os
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.workers.scheduler import run_locked
+
+pytestmark = pytest.mark.integration
 
 LOCK_ID = 7_299_001
 

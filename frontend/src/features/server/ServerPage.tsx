@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { useLatest, useSeries, useServer } from "../../api/queries";
+import { useAlerts, useLatest, useSeries, useServer } from "../../api/queries";
 import type { TimeRange } from "../../api/types";
 import { StatusLamp } from "../../components/StatusLamp";
 import { formatAgo, formatBytes, formatUptime } from "../../lib/format";
+import { AlertList } from "../alerts/AlertList";
 import { LogsPanel } from "./LogsPanel";
 import { MetricChart } from "./MetricChart";
 import { DisksTable, ProcessesTable, ServicesTable } from "./ResourceTables";
@@ -22,6 +23,20 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
       <dt className="text-xs text-muted">{term}</dt>
       <dd>{children}</dd>
     </div>
+  );
+}
+
+function ActiveAlerts({ serverId }: { serverId: string }) {
+  const alerts = useAlerts("active", serverId);
+  const items = alerts.data?.items ?? [];
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="Active alerts" className="flex flex-col gap-2">
+      <h2 className="font-bold">
+        {items.length === 1 ? "1 active alert" : `${items.length} active alerts`}
+      </h2>
+      <AlertList alerts={items} showServer={false} empty="" />
+    </section>
   );
 }
 
@@ -142,6 +157,8 @@ export function ServerPage() {
           </ul>
         )}
       </div>
+
+      <ActiveAlerts serverId={serverId} />
 
       <div className="flex flex-col gap-6">
         <div role="tablist" aria-label="Server views" className="flex gap-6 border-b border-rule">

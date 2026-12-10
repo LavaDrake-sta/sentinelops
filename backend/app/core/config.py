@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     metrics_retention_days: int = Field(default=7, ge=1)
     logs_retention_days: int = Field(default=14, ge=1)
 
+    # Alert engine
+    alert_evaluation_interval_seconds: float = Field(default=30, gt=0)
+    # Optional: POST opened/resolved alerts here (Slack/Discord-compatible JSON "text").
+    alert_webhook_url: str | None = None
+
     # Abuse limits for the public agent endpoints (see app/core/ratelimit.py).
     max_request_body_bytes: int = Field(default=5 * 1024 * 1024, ge=64 * 1024)
     agent_requests_per_minute: int = Field(default=120, ge=1)
