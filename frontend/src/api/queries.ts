@@ -5,6 +5,9 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { apiGet } from "./client";
 import type {
   Alert,
+  Incident,
+  IncidentStatus,
+  IncidentSummary,
   AlertRule,
   AlertState,
   FleetSummary,
@@ -35,6 +38,10 @@ export const keys = {
   alerts: ["alerts"] as const,
   alertList: (state: AlertState, serverId: string | null) => ["alerts", "list", state, serverId] as const,
   alertRules: ["alerts", "rules"] as const,
+  // Incidents change with alerts, so they live under the same key prefix.
+  incidents: (status: IncidentStatus | null, serverId: string | null, since: string | null) =>
+    ["alerts", "incidents", status, serverId, since] as const,
+  incident: (id: string) => ["alerts", "incident", id] as const,
 };
 
 export interface LogFilters {
@@ -113,4 +120,21 @@ export function useAlerts(state: AlertState, serverId: string | null = null, lim
 
 export function useAlertRules() {
   return useQuery({ queryKey: keys.alertRules, queryFn: () => apiGet<AlertRule[]>("/v1/alert-rules") });
+}
+
+export function useIncidents(
+  { status = null, serverId = null, since = null }: { status?: IncidentStatus | null; serverId?: string | null; since?: string | null } = {},
+) {
+  const params = new URLSearchParams({ limit: "100" });
+  if (status) params.set("status", status);
+  if (serverId) params.set("server_id", serverId);
+  if (since) params.set("since", since);
+  return useQuery({
+    queryKey: keys.incidents(status, serverId, since),
+    queryFn: () => apiGet<Page<IncidentSummary>>(`/v1/incidents?${params.toString()}`),
+  });
+}
+
+export function useIncident(id: string) {
+  return useQuery({ queryKey: keys.incident(id), queryFn: () => apiGet<Incident>(`/v1/incidents/${id}`) });
 }

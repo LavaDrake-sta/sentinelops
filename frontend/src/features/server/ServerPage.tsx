@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { useAlerts, useLatest, useSeries, useServer } from "../../api/queries";
-import type { TimeRange } from "../../api/types";
+import { useAlertRules, useAlerts, useIncidents, useLatest, useSeries, useServer } from "../../api/queries";
+import type { AlertMetric, AlertRule, IncidentSummary, Server, TimeRange } from "../../api/types";
 import { StatusLamp } from "../../components/StatusLamp";
 import { formatAgo, formatBytes, formatUptime } from "../../lib/format";
 import { AlertList } from "../alerts/AlertList";
 import { LogsPanel } from "./LogsPanel";
-import { MetricChart } from "./MetricChart";
-import { DisksTable, ProcessesTable, ServicesTable } from "./ResourceTables";
+import { type ChartThreshold, MetricChart } from "./MetricChart";
+import { DisksTable, ProcessesTable, ServicesTable, TopProcessesTable } from "./ResourceTables";
 
 const RANGES: { value: TimeRange; label: string }[] = [
   { value: "1h", label: "1 hour" },
@@ -40,8 +40,35 @@ function ActiveAlerts({ serverId }: { serverId: string }) {
   );
 }
 
-function Metrics({ serverId }: { serverId: string }) {
+const RANGE_MS: Record<TimeRange, number> = { "1h": 3_600_000, "6h": 21_600_000, "24h": 86_400_000, "7d": 604_800_000 };
+
+/** Fixed-limit rules that apply to this server and this metric, as lines on its chart. */
+export function thresholdsFor(rules: AlertRule[] | undefined, server: Server, metric: AlertMetric): ChartThreshold[] {
+  const seen = new Set<string>();
+  const out: ChartThreshold[] = [];
+  for (const rule of rules ?? []) {
+    const applies =
+      rule.server_id === server.id ||
+      (rule.group_id !== null && rule.group_id === server.group?.id) ||
+      (rule.server_id === null && rule.group_id === null);
+    if (!rule.enabled || rule.detection !== "threshold" || rule.metric !== metric || !applies) continue;
+    if (rule.threshold === null || rule.comparison === null) continue;
+    const key = `${rule.comparison}${rule.threshold}${rule.severity}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ value: rule.threshold, comparison: rule.comparison, severity: rule.severity });
+  }
+  return out;
+}
+
+function Metrics({ server }: { server: Server }) {
+  const serverId = server.id;
   const [range, setRange] = useState<TimeRange>("1h");
+  const rules = useAlertRules();
+  // Rounded to the minute so the query key does not change on every render.
+  const since = new Date(Math.floor(Date.now() / 60_000) * 60_000 - RANGE_MS[range]).toISOString();
+  const incidents = useIncidents({ serverId, since }).data?.items ?? [];
+  const forMetric = (metric: AlertMetric): IncidentSummary[] => incidents.filter((i) => i.metric === metric);
   const latest = useLatest(serverId);
   const cpu = useSeries(serverId, "cpu", range);
   const memory = useSeries(serverId, "memory", range);
@@ -82,9 +109,27 @@ function Metrics({ serverId }: { serverId: string }) {
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
-        <MetricChart title="CPU" data={cpu.data} loading={cpu.isPending} />
-        <MetricChart title="Memory" data={memory.data} loading={memory.isPending} />
-        <MetricChart title="Disk usage" data={disk.data} loading={disk.isPending} />
+        <MetricChart
+          title="CPU"
+          data={cpu.data}
+          loading={cpu.isPending}
+          thresholds={thresholdsFor(rules.data, server, "cpu_percent")}
+          incidents={forMetric("cpu_percent")}
+        />
+        <MetricChart
+          title="Memory"
+          data={memory.data}
+          loading={memory.isPending}
+          thresholds={thresholdsFor(rules.data, server, "memory_percent")}
+          incidents={forMetric("memory_percent")}
+        />
+        <MetricChart
+          title="Disk usage"
+          data={disk.data}
+          loading={disk.isPending}
+          thresholds={thresholdsFor(rules.data, server, "disk_percent")}
+          incidents={forMetric("disk_percent")}
+        />
         <MetricChart title="Network" data={network.data} loading={network.isPending} />
       </div>
 
@@ -95,6 +140,11 @@ function Metrics({ serverId }: { serverId: string }) {
           </div>
           <ServicesTable services={now.services} />
           <ProcessesTable processes={now.processes} />
+          {now.top_processes.length > 0 && (
+            <div className="lg:col-span-2">
+              <TopProcessesTable processes={now.top_processes} />
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -175,7 +225,7 @@ export function ServerPage() {
             </button>
           ))}
         </div>
-        <div role="tabpanel">{tab === "metrics" ? <Metrics serverId={serverId} /> : <LogsPanel serverId={serverId} />}</div>
+        <div role="tabpanel">{tab === "metrics" ? <Metrics server={s} /> : <LogsPanel serverId={serverId} />}</div>
       </div>
     </div>
   );
