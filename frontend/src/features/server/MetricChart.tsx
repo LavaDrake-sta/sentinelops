@@ -120,7 +120,7 @@ export function MetricChart({ title, data, loading, thresholds = [], incidents =
           </p>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={rows} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+            <LineChart data={rows} margin={{ top: 4, right: thresholds.length ? 40 : 8, bottom: 0, left: 0 }}>
               <CartesianGrid stroke="#d5dce4" strokeDasharray="2 4" vertical={false} />
               <XAxis
                 dataKey="t"
@@ -152,7 +152,7 @@ export function MetricChart({ title, data, loading, thresholds = [], incidents =
                   stroke={STATUS_COLOR[t.severity]}
                   strokeDasharray="5 4"
                   ifOverflow="extendDomain"
-                  label={{ value: `${t.value}%`, position: "insideTopLeft", fill: STATUS_COLOR[t.severity], fontSize: 11 }}
+                  label={{ value: `${t.value}%`, position: "right", fill: STATUS_COLOR[t.severity], fontSize: 11 }}
                 />
               ))}
               {incidents.map((incident) => (
