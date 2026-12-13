@@ -20,9 +20,9 @@ export function fleetSentence(counts: StatusCounts, activeAlerts: number): strin
 }
 
 function groupHealthText(group: GroupHealth): string {
-  // "Up" = healthy or warning: still serving, the same rule the alert engine uses.
-  const { healthy, warning, total } = group.servers;
-  const base = `${healthy + warning} of ${total} up`;
+  // "Up" = still reporting, whatever its alerts: the same rule the alert engine uses.
+  const { healthy, warning, critical, total } = group.servers;
+  const base = `${healthy + warning + critical} of ${total} up`;
   if (group.min_healthy_servers === null) return `${base}.`;
   return group.degraded
     ? `${base}. Needs at least ${group.min_healthy_servers}.`

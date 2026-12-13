@@ -28,8 +28,10 @@ def snapshot(
     sent: float = 1000.0,
     nginx_active: bool = True,
     top_processes: list[dict[str, Any]] | None = None,
+    security: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
+        **({"security": security} if security is not None else {}),
         "collected_at": at.isoformat(),
         "uptime_seconds": max(int((at - BOOT).total_seconds()), 0),
         "cpu": {

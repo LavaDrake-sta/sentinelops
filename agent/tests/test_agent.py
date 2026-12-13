@@ -9,7 +9,7 @@ import pytest
 from sentinel_agent.agent import AUTH_RETRY_FLOOR_SECONDS, Agent
 from sentinel_agent.backoff import Backoff
 from sentinel_agent.buffer import BoundedBuffer, SnapshotBuffer
-from sentinel_agent.schemas import LogBatch, LogEntry, MetricsBatch, Snapshot
+from sentinel_agent.schemas import LogBatch, LogEntry, MetricsBatch, SecurityEventBatch, Snapshot
 from sentinel_agent.transport import AuthError, EndpointError, RejectedError, TransientError
 from tests.fakes import FakeClock, make_agent_info, make_snapshot
 
@@ -21,6 +21,7 @@ class ScriptedSender:
         self.script = list(script or [])
         self.sent: list[MetricsBatch] = []
         self.sent_logs: list[LogBatch] = []
+        self.security: list[SecurityEventBatch] = []
 
     def send(self, batch: MetricsBatch) -> None:
         outcome = self.script.pop(0) if self.script else None
@@ -33,6 +34,12 @@ class ScriptedSender:
         if outcome is not None:
             raise outcome
         self.sent_logs.append(batch)
+
+    def send_security_events(self, batch: SecurityEventBatch) -> None:
+        outcome = self.script.pop(0) if self.script else None
+        if outcome is not None:
+            raise outcome
+        self.security.append(batch)
 
 
 def snapshots() -> Iterator[Snapshot]:
@@ -230,3 +237,37 @@ def test_duplicate_machine_conflict_backs_off_like_auth_errors() -> None:
     agent.tick()
 
     assert agent.retry_at >= clock.now + AUTH_RETRY_FLOOR_SECONDS
+
+
+def test_security_events_are_shipped_after_logs() -> None:
+    from datetime import UTC, datetime
+
+    from sentinel_agent.schemas import SecurityEvent
+
+    sender, clock = ScriptedSender(), FakeClock()
+    event = SecurityEvent(
+        kind="login_failed",
+        occurred_at=datetime(2026, 12, 1, tzinfo=UTC),
+        user="root",
+        source_ip="203.0.113.7",
+        message="Failed password for root",
+        dedup_key="k" * 16,
+    )
+    shots = snapshots()
+    agent = Agent(
+        collect=lambda: next(shots),
+        sender=sender,
+        agent_info=make_agent_info(),
+        buffer=SnapshotBuffer(10),
+        backoff=Backoff(2, 60),
+        interval_seconds=15,
+        max_snapshots_per_request=20,
+        collect_security_events=lambda: [event],
+        security_buffer=BoundedBuffer(10),
+        clock=clock,
+    )
+
+    agent.tick()
+
+    assert [e.source_ip for b in sender.security for e in b.events] == ["203.0.113.7"]
+    assert agent.security_buffer is not None and len(agent.security_buffer) == 0

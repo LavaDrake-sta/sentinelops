@@ -49,6 +49,10 @@ class AlertMetric(StrEnum):
     SERVICE_DOWN = "service_down"
     PROCESS_DOWN = "process_down"
     ERROR_LOG_RATE = "error_log_rate"
+    # Host security (Phase 7b): evaluated from security events, not from samples.
+    FAILED_LOGINS = "failed_logins"
+    NEW_LISTENING_PORT = "new_listening_port"
+    SENSITIVE_FILE_CHANGED = "sensitive_file_changed"
 
 
 class Comparison(StrEnum):
@@ -97,3 +101,20 @@ class ActorType(StrEnum):
 class IncidentStatus(StrEnum):
     PENDING_REVIEW = "pending_review"  # pinned: a person still has to look at it
     REVIEWED = "reviewed"  # someone reviewed it and wrote what happened
+
+
+class SecurityEventKind(StrEnum):
+    # From the system journal (sent by the agent)
+    LOGIN_FAILED = "login_failed"
+    INVALID_USER = "invalid_user"
+    LOGIN_SUCCEEDED = "login_succeeded"
+    SUDO = "sudo"
+    SUDO_FAILED = "sudo_failed"
+    # Derived on the server by comparing consecutive security states
+    SESSION_OPENED = "session_opened"
+    SESSION_CLOSED = "session_closed"
+    PORT_OPENED = "port_opened"
+    PORT_CLOSED = "port_closed"
+    FILE_CHANGED = "file_changed"
+    FILE_CREATED = "file_created"
+    FILE_REMOVED = "file_removed"

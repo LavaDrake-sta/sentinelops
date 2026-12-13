@@ -77,7 +77,8 @@ class AlertRule(UUIDPrimaryKey, Timestamps, Base):
         CheckConstraint("duration_seconds >= 0", name="duration_non_negative"),
         CheckConstraint("cooldown_seconds >= 0", name="cooldown_non_negative"),
         CheckConstraint(
-            "detection <> 'threshold' OR metric IN ('heartbeat', 'service_down', 'process_down')"
+            "detection <> 'threshold' OR metric IN ('heartbeat', 'service_down', 'process_down',"
+            " 'new_listening_port', 'sensitive_file_changed')"
             " OR (threshold IS NOT NULL AND comparison IS NOT NULL)",
             name="threshold_rule_complete",
         ),

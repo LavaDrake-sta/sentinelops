@@ -40,8 +40,21 @@ Shield Standard (free, automatic) absorbs basic network floods; stronger protect
 would put CloudFront and AWS WAF rate rules in front, which costs money and is not
 needed for this project.
 
+## Host security monitoring (Phase 7b)
+
+The agent's security module reports who is logged in and from where, which TCP ports
+are listening, and SHA-256 hashes of sensitive files; it also reads logins and sudo
+from the journal. The server keeps the latest state per server, treats the first one
+as the baseline and records every later change as a security event. Three rules turn
+events into alerts: many failed logins from one address (brute force), a new listening
+port, a changed sensitive file. Every alert pins an incident for a person to review.
+
+Least privilege: the agent runs as its own user with one extra capability,
+`CAP_DAC_READ_SEARCH` (read any file, nothing else), so it can hash `/etc/shadow` and
+sudoers without root. Which process owns a port is shown only when the agent may inspect
+that process; granting `CAP_SYS_PTRACE` for it was judged too broad. Command lines of
+processes are never collected (they can contain secrets).
+
 ## Still open
 
 - User login, roles and audit trail: Phase 8.
-- Host intrusion signals (sessions, failed logins, new listening ports, sensitive file
-  changes): Phase 7b.

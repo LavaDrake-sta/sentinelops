@@ -37,7 +37,10 @@ RestrictSUIDSGID=yes
 RestrictRealtime=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-CapabilityBoundingSet=
+# Read-only access to every file (no write, no other privilege): lets the security
+# module hash /etc/shadow, sudoers and root's authorized_keys without running as root.
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 # Phase 9 (recovery actions) will need one narrowly scoped privileged helper;
 # NoNewPrivileges and CapabilityBoundingSet will be revisited there, not loosened here.
 

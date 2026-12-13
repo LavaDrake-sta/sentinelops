@@ -10,10 +10,22 @@ export const METRIC_LABEL: Record<AlertMetric, string> = {
   service_down: "Watched service down",
   process_down: "Watched process not running",
   error_log_rate: "Error log lines",
+  failed_logins: "Failed logins from one address",
+  new_listening_port: "New listening port",
+  sensitive_file_changed: "Sensitive file changed",
 };
 
 /** Metrics compared against a number; the others are on/off states. */
-export const NEEDS_THRESHOLD: AlertMetric[] = ["cpu_percent", "memory_percent", "disk_percent", "error_log_rate"];
+export const NEEDS_THRESHOLD: AlertMetric[] = ["cpu_percent", "memory_percent", "disk_percent", "error_log_rate", "failed_logins"];
+/** Metrics whose `resource_filter` narrows what they apply to, with an example. */
+export const FILTER_HINT: Partial<Record<AlertMetric, { label: string; placeholder: string }>> = {
+  disk_percent: { label: "mounts", placeholder: "/var*" },
+  service_down: { label: "names", placeholder: "nginx*" },
+  process_down: { label: "names", placeholder: "nginx*" },
+  failed_logins: { label: "addresses", placeholder: "203.0.113.*" },
+  new_listening_port: { label: "ports", placeholder: "tcp/4*" },
+  sensitive_file_changed: { label: "paths", placeholder: "/home/*" },
+};
 export const SUPPORTS_ANOMALY: AlertMetric[] = ["cpu_percent", "memory_percent"];
 
 export function formatDuration(seconds: number): string {
@@ -41,6 +53,12 @@ export function describeCondition(rule: Pick<AlertRule, "metric" | "detection" |
       return `${label}${only}${span ? ` for ${span}` : ""}`;
     case "error_log_rate":
       return `More than ${rule.threshold ?? "?"} errors in ${span || "5 min"}`;
+    case "failed_logins":
+      return `More than ${rule.threshold ?? "?"} failed logins from one address in ${span || "5 min"}${only}`;
+    case "new_listening_port":
+      return `A new port starts listening${only} (alert open for ${span || "1 h"})`;
+    case "sensitive_file_changed":
+      return `A watched file changes${only} (alert open for ${span || "1 h"})`;
     default: {
       const symbol = rule.comparison ? SYMBOL[rule.comparison] : "?";
       return `${label}${only} ${symbol} ${rule.threshold ?? "?"}%${span ? ` for ${span}` : ""}`;

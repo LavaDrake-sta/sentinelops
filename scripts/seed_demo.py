@@ -117,7 +117,76 @@ def wave(t: datetime, base: float, spread: float, rnd: random.Random) -> float:
     return max(0.5, min(99.5, base + spread * daily + rnd.gauss(0, spread / 4)))
 
 
-def snapshot(spec: dict[str, Any], t: datetime, rnd: random.Random, boot: datetime) -> dict[str, Any]:
+# One login that stays open for the whole demo (a real session has a fixed start time).
+SESSION_START = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=12)
+KEYS_BEFORE = hashlib.sha256(b"ssh-ed25519 AAAA ops").hexdigest()
+KEYS_AFTER = hashlib.sha256(b"ssh-ed25519 AAAA ops\nssh-rsa BBBB unknown").hexdigest()
+PORTS = {"web": [22, 80, 443, 9100], "db": [22, 5432, 6432, 9100], "cache": [22, 6379]}
+
+
+def security_state(spec: dict[str, Any], t: datetime, *, changed: bool = False) -> dict[str, Any]:
+    """Sessions, listening ports and watched files. `changed` = the demo intrusion."""
+    ports = list(PORTS.get(spec["role"], [22]))
+    if changed and spec["name"] == "web-2":
+        ports.append(4444)  # someone started a listener
+    keys = KEYS_AFTER if changed and spec["name"] == "web-1" else KEYS_BEFORE
+    sessions = (
+        [{"user": "ec2-user", "terminal": "pts/0", "host": "198.51.100.4",
+          "started_at": SESSION_START.isoformat()}]
+        if spec["name"] == "payments-db"
+        else []
+    )
+    return {
+        "sessions": sessions,
+        "listening": [
+            {"protocol": "tcp", "address": "0.0.0.0", "port": p, "pid": None,
+             "process": "nc" if p == 4444 else None}
+            for p in ports
+        ],
+        "files": [
+            {"path": "/etc/passwd", "status": "ok", "sha256": "1" * 64, "size_bytes": 1612},
+            {"path": "/etc/shadow", "status": "ok", "sha256": "2" * 64, "size_bytes": 812},
+            {"path": "/etc/ssh/sshd_config", "status": "ok", "sha256": "3" * 64, "size_bytes": 3289},
+            {"path": "/home/ec2-user/.ssh/authorized_keys", "status": "ok", "sha256": keys,
+             "size_bytes": 98 if keys == KEYS_BEFORE else 512},
+        ],
+    }
+
+
+def brute_force(t: datetime) -> list[dict[str, Any]]:
+    """Failed SSH logins from documentation-range addresses, plus a sudo and a login."""
+    events = []
+    for i, (ip, user) in enumerate(
+        [("203.0.113.7", u) for u in ["root", "admin", "ubuntu", "oracle"] * 4]
+        + [("198.51.100.23", "root")] * 4
+    ):
+        events.append({
+            "kind": "login_failed" if user in ("root", "ec2-user") else "invalid_user",
+            "occurred_at": (t - timedelta(seconds=7 * i)).isoformat(),
+            "user": user,
+            "source_ip": ip,
+            "message": f"Failed password for {'' if user == 'root' else 'invalid user '}{user} "
+                       f"from {ip} port {40000 + i} ssh2",
+            "dedup_key": hashlib.sha256(f"demo-bf-{ip}-{i}-{t.date()}".encode()).hexdigest()[:40],
+        })
+    events.append({
+        "kind": "login_succeeded", "occurred_at": (t - timedelta(minutes=12)).isoformat(),
+        "user": "ec2-user", "source_ip": "198.51.100.4",
+        "message": "Accepted publickey for ec2-user from 198.51.100.4 port 61000 ssh2",
+        "dedup_key": hashlib.sha256(f"demo-ok-{t.date()}".encode()).hexdigest()[:40],
+    })
+    events.append({
+        "kind": "sudo", "occurred_at": (t - timedelta(minutes=10)).isoformat(),
+        "user": "ec2-user", "source_ip": None,
+        "message": "ec2-user : TTY=pts/0 ; PWD=/home/ec2-user ; USER=root ; COMMAND=/usr/bin/systemctl restart pgbouncer",
+        "detail": {"as_user": "root", "command": "/usr/bin/systemctl restart pgbouncer"},
+        "dedup_key": hashlib.sha256(f"demo-sudo-{t.date()}".encode()).hexdigest()[:40],
+    })
+    return events
+
+
+def snapshot(spec: dict[str, Any], t: datetime, rnd: random.Random, boot: datetime,
+             *, changed: bool = False) -> dict[str, Any]:
     cpu = wave(t, spec["cpu"], spec["cpu"] * 0.5, rnd)
     mem_total = spec["mem"] * GIB
     mem_pct = min(97.0, 45 + cpu * 0.6 + rnd.gauss(0, 1.5))
@@ -195,6 +264,7 @@ def snapshot(spec: dict[str, Any], t: datetime, rnd: random.Random, boot: dateti
             }
             for i, (name, user, share, gib, threads) in enumerate(TOP.get(role, []))
         ],
+        "security": security_state(spec, t, changed=changed),
         "collector_errors": [],
     }
 
@@ -276,11 +346,18 @@ def main() -> None:
 
     live = [s for s in SERVERS if s["live"]]
     deadline = time.monotonic() + args.live_for
+    tick = 0
     while time.monotonic() < deadline:
         time.sleep(10)
+        tick += 1
         t = datetime.now(UTC).replace(microsecond=0)
         for spec in live:
-            send_metrics(api, spec, tokens[spec["name"]], [snapshot(spec, t, rnd, boot)], boot)
+            # From the second live report on, the demo "intrusion" is visible.
+            snap = snapshot(spec, t, rnd, boot, changed=tick >= 2)
+            send_metrics(api, spec, tokens[spec["name"]], [snap], boot)
+        if tick == 2:
+            api.call("POST", "/agent/v1/security-events", {"events": brute_force(t)}, tokens["web-1"])
+            print("demo security events sent (brute force on web-1, port 4444 on web-2, keys on web-1)")
     print("done")
 
 

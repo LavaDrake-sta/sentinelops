@@ -6,7 +6,7 @@ strictly: these models are the boundary between untrusted machines and the datab
 
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, IPvAnyAddress, StringConstraints
 
 from app.models.enums import Environment, LogLevel, LogSource
 
@@ -83,6 +83,35 @@ class TopProcessIn(_Strict):
     started_at: float | None = None
 
 
+class SessionIn(_Strict):
+    user: ShortText
+    terminal: ShortText | None = None
+    host: ShortText | None = None
+    started_at: AwareDatetime
+
+
+class ListeningSocketIn(_Strict):
+    protocol: Literal["tcp", "tcp6"]
+    address: Annotated[str, StringConstraints(max_length=64)]
+    port: int = Field(ge=0, le=65535)
+    pid: NonNegative | None = None
+    process: ShortText | None = None
+
+
+class WatchedFileIn(_Strict):
+    path: Annotated[str, StringConstraints(min_length=1, max_length=1024)]
+    status: Literal["ok", "missing", "unreadable"]
+    sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
+    size_bytes: NonNegative | None = None
+    modified_at: AwareDatetime | None = None
+
+
+class SecurityStateIn(_Strict):
+    sessions: list[SessionIn] = Field(max_length=500)
+    listening: list[ListeningSocketIn] = Field(max_length=2000)
+    files: list[WatchedFileIn] = Field(max_length=500)
+
+
 class ServiceIn(_Strict):
     name: ShortText
     load_state: Annotated[str, StringConstraints(max_length=32)]
@@ -101,6 +130,8 @@ class SnapshotIn(_Strict):
     services: list[ServiceIn] = Field(max_length=256)
     # Optional: agents before 0.3 do not send it.
     top_processes: list[TopProcessIn] = Field(default_factory=list, max_length=100)
+    # Agents >= 0.4 with the security module on.
+    security: SecurityStateIn | None = None
     collector_errors: list[Annotated[str, StringConstraints(max_length=32)]] = Field(
         default_factory=list, max_length=16
     )
@@ -141,6 +172,23 @@ class LogEntryIn(_Strict):
 
 class LogBatchIn(_Strict):
     entries: list[LogEntryIn] = Field(min_length=1, max_length=MAX_LOG_ENTRIES_PER_BATCH)
+
+
+class SecurityEventIn(_Strict):
+    kind: Literal["login_failed", "invalid_user", "login_succeeded", "sudo", "sudo_failed"]
+    occurred_at: AwareDatetime
+    user: ShortText | None = None
+    source_ip: IPvAnyAddress | None = None
+    message: Annotated[str, StringConstraints(min_length=1, max_length=2000)]
+    detail: dict[
+        Annotated[str, StringConstraints(max_length=64)],
+        Annotated[str, StringConstraints(max_length=500)],
+    ] = Field(default_factory=dict, max_length=20)
+    dedup_key: Annotated[str, StringConstraints(min_length=8, max_length=64)]
+
+
+class SecurityEventBatchIn(_Strict):
+    events: list[SecurityEventIn] = Field(min_length=1, max_length=MAX_LOG_ENTRIES_PER_BATCH)
 
 
 # ---------------------------------------------------------------- enrollment

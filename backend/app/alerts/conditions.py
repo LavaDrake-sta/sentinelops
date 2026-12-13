@@ -22,7 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.alerts.anomaly import is_anomalous, robust_score
 from app.models.alerts import AlertRule
-from app.models.enums import AlertMetric, Comparison, DetectionMethod, LogLevel, ServerStatus
+from app.models.enums import (
+    AlertMetric,
+    Comparison,
+    DetectionMethod,
+    LogLevel,
+    SecurityEventKind,
+    ServerStatus,
+)
 from app.models.logs import LogEntry
 from app.models.metrics import (
     CpuMetric,
@@ -31,6 +38,7 @@ from app.models.metrics import (
     ProcessMetric,
     ServiceStatusMetric,
 )
+from app.models.security import SecurityEvent
 from app.models.server import Agent, Server
 
 # A sample older than this is not "current" for duration-less rules.
@@ -107,7 +115,12 @@ def _matches(resource: str, pattern: str | None) -> bool:
 
 
 def _effective_comparison(rule: AlertRule) -> tuple[Comparison, float]:
-    if rule.metric in (AlertMetric.SERVICE_DOWN, AlertMetric.PROCESS_DOWN):
+    if rule.metric in (
+        AlertMetric.SERVICE_DOWN,
+        AlertMetric.PROCESS_DOWN,
+        AlertMetric.NEW_LISTENING_PORT,
+        AlertMetric.SENSITIVE_FILE_CHANGED,
+    ):
         return Comparison.GTE, 1.0
     assert rule.comparison is not None and rule.threshold is not None  # noqa: S101 - DB CHECK
     return rule.comparison, rule.threshold
@@ -334,6 +347,103 @@ async def _anomaly(
     return firing
 
 
+SECURITY_WINDOWS = {
+    AlertMetric.FAILED_LOGINS: 300,
+    AlertMetric.NEW_LISTENING_PORT: 3600,
+    AlertMetric.SENSITIVE_FILE_CHANGED: 3600,
+}
+FILE_VERBS = {
+    SecurityEventKind.FILE_CHANGED: "changed",
+    SecurityEventKind.FILE_CREATED: "was created",
+    SecurityEventKind.FILE_REMOVED: "was removed",
+}
+
+
+async def _security(
+    session: AsyncSession, rule: AlertRule, targets: dict[uuid.UUID, Target], now: datetime
+) -> list[Firing]:
+    """Security rules look at events in a window: the alert stays open while the event is
+    recent, then resolves - the pinned incident is what waits for a person."""
+    window = rule.duration_seconds or SECURITY_WINDOWS[rule.metric]
+    since = now - timedelta(seconds=window)
+    in_scope = SecurityEvent.server_id.in_(list(targets))
+    span = f"{window // 60} min" if window < 3600 else f"{window // 3600} h"
+    firing: list[Firing] = []
+
+    if rule.metric is AlertMetric.FAILED_LOGINS:
+        comparison, threshold = _effective_comparison(rule)
+        rows = await session.execute(
+            select(
+                SecurityEvent.server_id,
+                func.host(SecurityEvent.source_ip),
+                func.count(),
+                func.array_agg(func.distinct(SecurityEvent.user_name)),
+            )
+            .where(
+                in_scope,
+                SecurityEvent.kind.in_(
+                    (SecurityEventKind.LOGIN_FAILED, SecurityEventKind.INVALID_USER)
+                ),
+                SecurityEvent.source_ip.is_not(None),
+                SecurityEvent.occurred_at >= since,
+            )
+            .group_by(SecurityEvent.server_id, SecurityEvent.source_ip)
+        )
+        for server_id, ip, n, users in rows.all():
+            if not _matches(ip, rule.resource_filter) or not COMPARE[comparison](
+                float(n), threshold
+            ):
+                continue
+            tried = sorted(u for u in users if u)[:10]
+            firing.append(
+                Firing(
+                    server_id,
+                    ip,
+                    float(n),
+                    f"{targets[server_id].name}: {n} failed logins from {ip} in {span}",
+                    {"source_ip": ip, "users_tried": tried, "window_seconds": window},
+                )
+            )
+        return firing
+
+    kinds = (
+        (SecurityEventKind.PORT_OPENED,)
+        if rule.metric is AlertMetric.NEW_LISTENING_PORT
+        else tuple(FILE_VERBS)
+    )
+    latest = (
+        select(SecurityEvent)
+        .where(in_scope, SecurityEvent.kind.in_(kinds), SecurityEvent.occurred_at >= since)
+        .distinct(SecurityEvent.server_id, SecurityEvent.resource)
+        .order_by(SecurityEvent.server_id, SecurityEvent.resource, SecurityEvent.occurred_at.desc())
+    )
+    for event in (await session.scalars(latest)).all():
+        resource = event.resource or ""
+        if not _matches(resource, rule.resource_filter):
+            continue
+        name = targets[event.server_id].name
+        if rule.metric is AlertMetric.NEW_LISTENING_PORT:
+            process = event.detail.get("process")
+            port = resource.split("/", 1)[-1]
+            title = f"{name}: new listening port {port}" + (f" ({process})" if process else "")
+        else:
+            title = f"{name}: {resource} {FILE_VERBS[event.kind]}"
+        firing.append(
+            Firing(
+                event.server_id,
+                resource,
+                None,
+                title,
+                {
+                    "event": event.message,
+                    "occurred_at": event.occurred_at.isoformat(),
+                    **event.detail,
+                },
+            )
+        )
+    return firing
+
+
 async def evaluate_rule(
     session: AsyncSession, rule: AlertRule, targets: dict[uuid.UUID, Target], now: datetime
 ) -> list[Firing]:
@@ -342,6 +452,9 @@ async def evaluate_rule(
         return []
     if rule.metric is AlertMetric.HEARTBEAT:
         return await _heartbeat(session, targets, now)
+    if rule.metric in SECURITY_WINDOWS:
+        # Events, not samples: an offline server's recent events still count.
+        return await _security(session, rule, targets, now)
     # Metric rules only look at servers that are reporting.
     reporting = {k: t for k, t in targets.items() if t.status is not ServerStatus.OFFLINE}
     if not reporting:

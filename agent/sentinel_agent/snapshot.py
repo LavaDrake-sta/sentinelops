@@ -29,9 +29,10 @@ from sentinel_agent.collectors.services import (
     systemd_is_running,
 )
 from sentinel_agent.collectors.top_processes import TopProcessCollector
-from sentinel_agent.config import CollectionConfig
+from sentinel_agent.config import CollectionConfig, SecurityConfig
 from sentinel_agent.identity import read_machine_id
 from sentinel_agent.schemas import AgentInfo, Snapshot
+from sentinel_agent.security.state import SecurityStateCollector
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -56,8 +57,14 @@ class SnapshotCollector:
         service_runner: Runner = run_command,
         systemctl_path: str | None = None,
         systemd_running: Callable[[], bool] = systemd_is_running,
+        security: SecurityConfig | None = None,
     ) -> None:
         self._ps = ps
+        self.security = (
+            SecurityStateCollector(security.watched_files, ps)
+            if security is not None and security.enabled
+            else None
+        )
         self.cpu = CpuCollector(ps)
         self.memory = MemoryCollector(ps)
         self.disks = DiskCollector(config.ignored_filesystems, ps)
@@ -90,5 +97,6 @@ class SnapshotCollector:
             processes=safe(self.processes.name, self.processes.collect) or [],
             services=safe(self.services.name, self.services.collect) or [],
             top_processes=safe(self.top_processes.name, self.top_processes.collect) or [],
+            security=safe(self.security.name, self.security.collect) if self.security else None,
             collector_errors=errors,
         )

@@ -6,6 +6,8 @@ import { ApiError, apiDelete, apiPost } from "../../api/client";
 import { keys, useIncident } from "../../api/queries";
 import type { Incident, IncidentLogLine } from "../../api/types";
 import { formatBytes, formatRate, formatTime, formatUptime } from "../../lib/format";
+import { KIND_LABEL } from "../security/describe";
+import { SessionsTable } from "../security/SecurityTables";
 import { DisksTable, ProcessesTable, ServicesTable, TopProcessesTable } from "../server/ResourceTables";
 
 // Log lines this close to the event are highlighted as "at that moment".
@@ -218,6 +220,34 @@ export function IncidentPage() {
           </p>
         )}
       </section>
+
+      {ctx.security && (
+        <section aria-label="Security at that moment" className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-lg font-bold">Security at that moment</h2>
+            <p className="text-muted">
+              {ctx.security.events.length
+                ? `${ctx.security.events.length} security ${ctx.security.events.length === 1 ? "event" : "events"} in the 15 minutes before.`
+                : "No security events in the 15 minutes before."}
+            </p>
+          </div>
+          <SessionsTable sessions={ctx.security.sessions} />
+          {ctx.security.events.length > 0 && (
+            <ol className="divide-y divide-rule overflow-hidden rounded-md border border-rule bg-surface">
+              {ctx.security.events.map((e, i) => (
+                <li key={i} className="flex flex-col gap-0.5 px-4 py-2.5">
+                  <span className="flex flex-wrap gap-x-3 text-xs text-muted">
+                    <time dateTime={e.occurred_at}>{formatTime(e.occurred_at)}</time>
+                    <span className="font-bold text-ink">{KIND_LABEL[e.kind]}</span>
+                    {e.source_ip && <span>{e.source_ip}</span>}
+                  </span>
+                  <span dir="auto" className="text-sm">{e.message}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
 
       <Logs lines={incident.logs} at={incident.occurred_at} complete={incident.logs_complete} />
     </div>

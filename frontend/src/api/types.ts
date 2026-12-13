@@ -195,7 +195,10 @@ export type AlertMetric =
   | "heartbeat"
   | "service_down"
   | "process_down"
-  | "error_log_rate";
+  | "error_log_rate"
+  | "failed_logins"
+  | "new_listening_port"
+  | "sensitive_file_changed";
 export type Comparison = "gt" | "gte" | "lt" | "lte";
 export type DetectionMethod = "threshold" | "anomaly";
 
@@ -281,8 +284,100 @@ export interface IncidentLogLine {
 
 export interface Incident extends IncidentSummary {
   snapshot_at: string | null;
-  context: Omit<LatestState, "collected_at">;
+  context: Omit<LatestState, "collected_at"> & { security?: IncidentSecurity };
   logs: IncidentLogLine[];
   logs_complete: boolean;
   review_note: string | null;
+}
+
+// ---- host security (Phase 7b) ----
+
+export type SecurityEventKind =
+  | "login_failed"
+  | "invalid_user"
+  | "login_succeeded"
+  | "sudo"
+  | "sudo_failed"
+  | "session_opened"
+  | "session_closed"
+  | "port_opened"
+  | "port_closed"
+  | "file_changed"
+  | "file_created"
+  | "file_removed";
+
+export interface LoginSession {
+  user: string;
+  terminal: string | null;
+  host: string | null;
+  started_at: string;
+  server_id?: string;
+  server_name?: string;
+}
+
+export interface ListeningSocket {
+  protocol: "tcp" | "tcp6";
+  address: string;
+  port: number;
+  pid: number | null;
+  process: string | null;
+}
+
+export interface WatchedFile {
+  path: string;
+  status: "ok" | "missing" | "unreadable";
+  sha256: string | null;
+  size_bytes: number | null;
+  modified_at: string | null;
+}
+
+export interface SecurityEvent {
+  id: number;
+  server_id: string;
+  server_name: string | null;
+  occurred_at: string;
+  kind: SecurityEventKind;
+  user_name: string | null;
+  source_ip: string | null;
+  resource: string | null;
+  message: string;
+  detail: Record<string, unknown>;
+}
+
+export interface SecurityEventPage {
+  items: SecurityEvent[];
+  next_cursor: string | null;
+}
+
+export interface SourceAddress {
+  source_ip: string;
+  failures: number;
+  servers: number;
+  users_tried: string[];
+  last_seen: string;
+}
+
+export interface ServerSecurity {
+  collected_at: string | null;
+  baseline_at: string | null;
+  sessions: LoginSession[];
+  listening: ListeningSocket[];
+  files: WatchedFile[];
+  recent_ports: string[];
+  recent_files: string[];
+  failed_logins_24h: number;
+  top_sources: SourceAddress[];
+}
+
+export interface FleetSecurity {
+  window_hours: number;
+  counts: Partial<Record<SecurityEventKind, number>>;
+  top_sources: SourceAddress[];
+  sessions: LoginSession[];
+}
+
+export interface IncidentSecurity {
+  sessions: LoginSession[];
+  listening: ListeningSocket[];
+  events: { occurred_at: string; kind: SecurityEventKind; user_name: string | null; source_ip: string | null; resource: string | null; message: string }[];
 }

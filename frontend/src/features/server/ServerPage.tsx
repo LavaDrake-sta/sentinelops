@@ -6,6 +6,7 @@ import type { AlertMetric, AlertRule, IncidentSummary, Server, TimeRange } from 
 import { StatusLamp } from "../../components/StatusLamp";
 import { formatAgo, formatBytes, formatUptime } from "../../lib/format";
 import { AlertList } from "../alerts/AlertList";
+import { SecurityTab } from "../security/SecurityTab";
 import { LogsPanel } from "./LogsPanel";
 import { type ChartThreshold, MetricChart } from "./MetricChart";
 import { DisksTable, ProcessesTable, ServicesTable, TopProcessesTable } from "./ResourceTables";
@@ -154,7 +155,8 @@ function Metrics({ server }: { server: Server }) {
 export function ServerPage() {
   const { serverId = "" } = useParams();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "logs" ? "logs" : "metrics";
+  const requested = params.get("tab");
+  const tab = requested === "logs" || requested === "security" ? requested : "metrics";
   const server = useServer(serverId);
   const latest = useLatest(serverId);
 
@@ -212,20 +214,26 @@ export function ServerPage() {
 
       <div className="flex flex-col gap-6">
         <div role="tablist" aria-label="Server views" className="flex gap-6 border-b border-rule">
-          {(["metrics", "logs"] as const).map((t) => (
+          {(["metrics", "logs", "security"] as const).map((t) => (
             <button
               key={t}
               role="tab"
               type="button"
               aria-selected={tab === t}
-              onClick={() => setParams(t === "logs" ? { tab: "logs" } : {})}
+              onClick={() => setParams(t === "metrics" ? {} : { tab: t })}
               className={`-mb-px border-b-2 pb-2 ${tab === t ? "border-ink font-bold" : "border-transparent text-muted hover:text-ink"}`}
             >
-              {t === "metrics" ? "Metrics" : "Logs"}
+              {t === "metrics" ? "Metrics" : t === "logs" ? "Logs" : "Security"}
             </button>
           ))}
         </div>
-        <div role="tabpanel">{tab === "metrics" ? <Metrics server={s} /> : <LogsPanel serverId={serverId} />}</div>
+        <div role="tabpanel">{tab === "metrics" ? (
+            <Metrics server={s} />
+          ) : tab === "logs" ? (
+            <LogsPanel serverId={serverId} />
+          ) : (
+            <SecurityTab serverId={serverId} />
+          )}</div>
       </div>
     </div>
   );
