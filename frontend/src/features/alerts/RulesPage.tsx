@@ -6,6 +6,7 @@ import { ApiError, apiDelete, apiPatch, apiPost } from "../../api/client";
 import { keys, useAlertRules, useGroups, useServers } from "../../api/queries";
 import type { AlertMetric, AlertRule, AlertRuleInput, Comparison, DetectionMethod, Severity } from "../../api/types";
 import {
+  FILTER_HINT,
   METRIC_LABEL,
   NEEDS_THRESHOLD,
   SUPPORTS_ANOMALY,
@@ -59,6 +60,12 @@ function useRuleMutations() {
   };
 }
 
+function durationLabel(metric: AlertMetric, anomaly: boolean): string {
+  if (metric === "error_log_rate" || metric === "failed_logins") return "Counted over (minutes)";
+  if (metric === "new_listening_port" || metric === "sensitive_file_changed") return "Keep the alert open for (minutes)";
+  return anomaly ? "Over (minutes)" : "For at least (minutes)";
+}
+
 const field = "rounded-md border border-rule bg-surface px-3 py-2 text-base";
 
 function RuleForm({
@@ -82,8 +89,8 @@ function RuleForm({
   const set = <K extends keyof AlertRuleInput>(key: K, value: AlertRuleInput[K]) => setRule((r) => ({ ...r, [key]: value }));
   const anomaly = rule.detection === "anomaly";
   const numeric = NEEDS_THRESHOLD.includes(rule.metric);
-  const percent = rule.metric !== "error_log_rate";
-  const filterable = ["disk_percent", "service_down", "process_down"].includes(rule.metric);
+  const percent = !["error_log_rate", "failed_logins"].includes(rule.metric);
+  const filter = FILTER_HINT[rule.metric];
   const scope = rule.server_id ? `server:${rule.server_id}` : rule.group_id ? `group:${rule.group_id}` : "all";
 
   return (
@@ -167,7 +174,7 @@ function RuleForm({
               onChange={(e) => set("threshold", e.target.value === "" ? null : Number(e.target.value))}
               className={`${field} w-24`}
             />
-            <span className="self-center text-muted">{percent ? "%" : "lines"}</span>
+            <span className="self-center text-muted">{percent ? "%" : rule.metric === "failed_logins" ? "failures" : "lines"}</span>
           </div>
         </div>
       )}
@@ -181,7 +188,7 @@ function RuleForm({
 
       {rule.metric !== "heartbeat" && (
         <label className="flex flex-col gap-1 text-sm">
-          {rule.metric === "error_log_rate" ? "Counted over (minutes)" : anomaly ? "Over (minutes)" : "For at least (minutes)"}
+          {durationLabel(rule.metric, anomaly)}
           <input
             type="number"
             min={0}
@@ -193,13 +200,13 @@ function RuleForm({
         </label>
       )}
 
-      {filterable && (
+      {filter && (
         <label className="flex flex-col gap-1 text-sm">
-          Only {rule.metric === "disk_percent" ? "mounts" : "names"} matching (optional)
+          Only {filter.label} matching (optional)
           <input
             value={rule.resource_filter ?? ""}
             onChange={(e) => set("resource_filter", e.target.value || null)}
-            placeholder={rule.metric === "disk_percent" ? "/var*" : "nginx*"}
+            placeholder={filter.placeholder}
             className={field}
           />
         </label>

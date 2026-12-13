@@ -5,6 +5,10 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { apiGet } from "./client";
 import type {
   Alert,
+  FleetSecurity,
+  SecurityEventKind,
+  SecurityEventPage,
+  ServerSecurity,
   Incident,
   IncidentStatus,
   IncidentSummary,
@@ -42,7 +46,17 @@ export const keys = {
   incidents: (status: IncidentStatus | null, serverId: string | null, since: string | null) =>
     ["alerts", "incidents", status, serverId, since] as const,
   incident: (id: string) => ["alerts", "incident", id] as const,
+  security: ["security"] as const,
+  serverSecurity: (id: string) => ["security", "server", id] as const,
+  securityEvents: (filters: SecurityFilters) => ["security", "events", filters] as const,
+  fleetSecurity: ["security", "fleet"] as const,
 };
+
+export interface SecurityFilters {
+  serverId: string | null;
+  kinds: SecurityEventKind[];
+  sourceIp: string | null;
+}
 
 export interface LogFilters {
   level: LogLevel | null;
@@ -137,4 +151,28 @@ export function useIncidents(
 
 export function useIncident(id: string) {
   return useQuery({ queryKey: keys.incident(id), queryFn: () => apiGet<Incident>(`/v1/incidents/${id}`) });
+}
+
+export function useServerSecurity(id: string) {
+  return useQuery({ queryKey: keys.serverSecurity(id), queryFn: () => apiGet<ServerSecurity>(`/v1/servers/${id}/security`) });
+}
+
+export function useFleetSecurity() {
+  return useQuery({ queryKey: keys.fleetSecurity, queryFn: () => apiGet<FleetSecurity>("/v1/security/summary") });
+}
+
+export function useSecurityEvents(filters: SecurityFilters) {
+  return useInfiniteQuery({
+    queryKey: keys.securityEvents(filters),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ limit: "50" });
+      if (filters.serverId) params.set("server_id", filters.serverId);
+      for (const kind of filters.kinds) params.append("kind", kind);
+      if (filters.sourceIp) params.set("source_ip", filters.sourceIp);
+      if (pageParam !== null) params.set("cursor", pageParam);
+      return apiGet<SecurityEventPage>(`/v1/security/events?${params.toString()}`);
+    },
+    getNextPageParam: (last) => last.next_cursor,
+  });
 }
