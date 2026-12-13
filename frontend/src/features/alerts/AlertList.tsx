@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { apiPost } from "../../api/client";
 import { keys } from "../../api/queries";
+import { useAuth } from "../../auth/AuthContext";
 import type { Alert } from "../../api/types";
 import { formatAgo } from "../../lib/format";
 
@@ -32,6 +33,7 @@ export function AlertList({
   showServer?: boolean;
   empty: string;
 }) {
+  const { can } = useAuth();
   const acknowledge = useAlertAction("acknowledge");
   const resolve = useAlertAction("resolve");
 
@@ -70,7 +72,7 @@ export function AlertList({
                 )}
               </p>
             </div>
-            {!resolved && (
+            {!resolved && can("operator") && (
               <div className="flex gap-2">
                 {alert.status === "open" && (
                   <button

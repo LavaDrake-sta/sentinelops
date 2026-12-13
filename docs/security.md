@@ -10,7 +10,7 @@ reachable from the internet in the AWS deployment; locally every port is bound t
 |---|---|---|
 | `/api/agent/*` | Public | Bearer token (256-bit, stored as SHA-256); IP lockout after repeated bad tokens; per-agent request budget; 5 MB body cap; strict schema with batch limits |
 | `/api/install.sh`, `/api/health` | Public | Static / read-only; no secrets in the script |
-| Dashboard, `/api/v1/*`, WebSocket | `admin_cidr` only (Caddy) | No user login until Phase 8, so network restriction is the control |
+| Dashboard, `/api/v1/*`, WebSocket | `admin_cidr` only (Caddy) | Sign-in (Argon2id, HttpOnly session cookie), roles, CSRF header, audit trail; the network restriction stays as a second lock |
 | SSH | Nobody (port 22 closed) | Shell access through SSM Session Manager: IAM-authorized and logged |
 | PostgreSQL | Docker network only | Password generated on the instance, never in Terraform or git |
 | Instance metadata | Instance only | IMDSv2 required (blocks SSRF credential theft) |
@@ -55,6 +55,29 @@ sudoers without root. Which process owns a port is shown only when the agent may
 that process; granting `CAP_SYS_PTRACE` for it was judged too broad. Command lines of
 processes are never collected (they can contain secrets).
 
+## Sign-in, roles and audit (Phase 8)
+
+- **Passwords:** Argon2id, at least 12 characters, not containing the email name.
+  Unknown email and wrong password give the same answer in the same time.
+- **Sessions:** a random token in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie; the
+  database stores its SHA-256. 7-day lifetime, 12-hour idle timeout. Why not JWTs:
+  [ADR 0007](adr/0007-sessions-not-jwt.md).
+- **CSRF:** SameSite=Strict, plus a required `X-Requested-With` header on every change.
+- **Sign-in throttling:** 5 failures per account and 20 per address per 15 minutes. The
+  account is throttled, never disabled, so nobody can lock the admin out by guessing.
+- **Roles:** viewer reads; operator also acknowledges and resolves alerts and reviews
+  incidents; admin also manages servers, agent tokens, rules, users and deletes reviewed
+  incidents. The last active admin cannot be demoted or disabled.
+- **Changes take effect now:** disabling a user, changing a role or resetting a password
+  ends that user's sessions; changing your own password ends your other sessions.
+- **Audit trail:** sign-ins (also failed ones), user and role changes, server, token,
+  rule, alert and incident actions, with who, from where and the request id. Rows are
+  append-only (a database trigger refuses updates and deletes).
+- **First admin:** created once from `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD`,
+  or with `python -m app.cli create-user`. On AWS the password is generated on the
+  instance and stored encrypted in Parameter Store.
+
 ## Still open
 
-- User login, roles and audit trail: Phase 8.
+- Two-factor sign-in (TOTP) for admins.
+- Controlled recovery actions: Phase 9.

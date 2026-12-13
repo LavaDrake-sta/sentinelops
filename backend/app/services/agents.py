@@ -22,6 +22,7 @@ from app.core.security import (
 )
 from app.models.enums import ActorType, Environment
 from app.models.server import Agent, EnrollmentToken, Server, ServerGroup
+from app.models.user import User
 from app.schemas.agent_api import EnrollRequest, EnrollResponse
 from app.services.audit import record_audit
 
@@ -37,7 +38,9 @@ class IssuedToken:
     agent_id: uuid.UUID
 
 
-async def issue_agent_token(session: AsyncSession, server_id: uuid.UUID) -> IssuedToken:
+async def issue_agent_token(
+    session: AsyncSession, server_id: uuid.UUID, actor: User | None = None
+) -> IssuedToken:
     """Create a new agent credential for a server, revoking the previous one.
 
     Revoke-then-insert runs in one transaction, so there is never a moment with two
@@ -63,9 +66,10 @@ async def issue_agent_token(session: AsyncSession, server_id: uuid.UUID) -> Issu
         session,
         action="agent.token_issued",
         actor_type=ActorType.USER,
+        actor=actor,
         resource_type="server",
         resource_id=str(server_id),
-        details={"token_prefix": agent.token_prefix},
+        details={"name": server.name, "token_prefix": agent.token_prefix},
     )
     await session.commit()
     return IssuedToken(token=token, token_prefix=agent.token_prefix, agent_id=agent.id)
@@ -98,6 +102,7 @@ async def create_join_token(
     expires_in: timedelta,
     max_uses: int | None,
     description: str | None,
+    actor: User | None = None,
 ) -> NewJoinToken:
     if group_id is not None and await session.get(ServerGroup, group_id) is None:
         raise NotFoundError("Server group not found")
@@ -118,6 +123,7 @@ async def create_join_token(
         session,
         action="enrollment_token.create",
         actor_type=ActorType.USER,
+        actor=actor,
         resource_type="enrollment_token",
         resource_id=str(record.id),
         details={"group_id": str(group_id) if group_id else None, "max_uses": max_uses},
@@ -126,7 +132,9 @@ async def create_join_token(
     return NewJoinToken(token=token, record=record)
 
 
-async def revoke_join_token(session: AsyncSession, token_id: uuid.UUID) -> None:
+async def revoke_join_token(
+    session: AsyncSession, token_id: uuid.UUID, actor: User | None = None
+) -> None:
     record = await session.get(EnrollmentToken, token_id)
     if record is None:
         raise NotFoundError("Enrollment token not found")
@@ -136,6 +144,7 @@ async def revoke_join_token(session: AsyncSession, token_id: uuid.UUID) -> None:
             session,
             action="enrollment_token.revoke",
             actor_type=ActorType.USER,
+            actor=actor,
             resource_type="enrollment_token",
             resource_id=str(token_id),
         )

@@ -271,9 +271,18 @@ async def test_enrollment_is_audited(api: AsyncClient, db_session: AsyncSession)
     join = await create_join_token(api)
     await enroll(api, join["token"], "machine-0001")
 
-    actions = (await db_session.scalars(select(AuditLog.action).order_by(AuditLog.id))).all()
+    rows = (
+        await db_session.execute(
+            select(AuditLog.action, AuditLog.actor_label)
+            .where(~AuditLog.action.startswith("auth."))
+            .order_by(AuditLog.id)
+        )
+    ).all()
 
-    assert actions == ["enrollment_token.create", "server.enrolled"]
+    assert [tuple(r) for r in rows] == [
+        ("enrollment_token.create", "admin@example.com"),  # the signed-in admin
+        ("server.enrolled", "ip-10-0-1-5"),  # the enrolling machine
+    ]
 
 
 # ---------------------------------------------------------------- logs

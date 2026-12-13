@@ -31,13 +31,15 @@ resource "aws_instance" "control_plane" {
 
   user_data_replace_on_change = true
   user_data = templatefile("${path.module}/templates/control-plane.sh.tftpl", {
-    domain               = local.domain
-    api_url              = local.api_url
-    admin_cidr           = var.admin_cidr
-    git_ref              = var.git_ref
-    region               = var.region
-    join_token_parameter = aws_ssm_parameter.join_token.name
-    web_server_count     = var.web_server_count
+    domain                   = local.domain
+    api_url                  = local.api_url
+    admin_cidr               = var.admin_cidr
+    git_ref                  = var.git_ref
+    region                   = var.region
+    join_token_parameter     = aws_ssm_parameter.join_token.name
+    admin_email              = coalesce(var.admin_email, var.alert_email)
+    admin_password_parameter = aws_ssm_parameter.admin_password.name
+    web_server_count         = var.web_server_count
   })
 
   metadata_options {

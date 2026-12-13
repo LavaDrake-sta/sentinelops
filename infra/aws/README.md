@@ -31,7 +31,8 @@ One `terraform apply` creates a working, monitored fleet in `il-central-1` (Tel 
 - **Encrypted EBS volumes.**
 - **Caddy splits access:**
   - `/api/agent/*` and `/api/install.sh` are public: agents authenticate with tokens.
-  - The dashboard and the management API answer **only `admin_cidr`**. They have no user login until Phase 8, so they must not be public.
+  - The dashboard and the management API answer **only `admin_cidr`**. They require a sign-in too; the network limit is a second layer.
+  - The first admin's password is generated on the instance and kept in SSM Parameter Store: `terraform output admin_password_command` prints the command that reads it.
 - **Database password:** generated on the instance at first boot. It is never in Terraform.
 
 ## Deploy

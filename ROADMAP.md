@@ -113,12 +113,15 @@ A security module inside the existing agent (0.4.0; one agent per server; can be
 - [x] Least privilege: only `CAP_DAC_READ_SEARCH` added to the agent's service
 - [x] Demo: brute force from a documentation address, a new port 4444 (`nc`), a changed `authorized_keys`
 
-## ⬜ Phase 8 — Authentication and security
-- [ ] Users with Argon2id password hashing
-- [ ] JWT auth and roles: viewer, operator, admin
-- [ ] RBAC on every endpoint
-- [ ] Rate limiting on login and the management API (agent endpoints: done in Hardening)
-- [ ] Audit logging of administrative actions
+## ✅ Phase 8 — Authentication and security
+- [x] Users with Argon2id password hashing (rehashed on sign-in when the parameters change)
+- [x] Server-side sessions in an HttpOnly, Secure, SameSite=Strict cookie, not JWT
+      ([ADR-0007](docs/adr/0007-sessions-not-jwt.md)); 7-day lifetime, 12-hour idle timeout
+- [x] Roles viewer < operator < admin, checked on every endpoint and the live WebSocket
+- [x] CSRF: changes require a custom header; sessions end when a role changes or a user is turned off
+- [x] Sign-in throttling per account and per address (agent endpoints: done in Hardening)
+- [x] Append-only audit trail of sign-ins and every change, with who, what, from where; an Audit log page
+- [x] First admin from environment variables or `python -m app.cli create-user`; Users page for the rest
 - [x] TLS via reverse proxy (Caddy + Let's Encrypt, see infra/aws)
 
 ## ⬜ Phase 9 — Controlled recovery

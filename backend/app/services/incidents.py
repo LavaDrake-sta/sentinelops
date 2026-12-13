@@ -54,14 +54,16 @@ async def get_incident(session: AsyncSession, incident_id: uuid.UUID) -> Inciden
     return incident
 
 
-async def review_incident(session: AsyncSession, incident_id: uuid.UUID, note: str) -> Incident:
+async def review_incident(
+    session: AsyncSession, incident_id: uuid.UUID, note: str, user_id: uuid.UUID | None = None
+) -> Incident:
     incident = await get_incident(session, incident_id)
     if incident.status is IncidentStatus.REVIEWED:
         raise ConflictError("This incident was already reviewed")
     incident.status = IncidentStatus.REVIEWED
     incident.review_note = note.strip()
     incident.reviewed_at = datetime.now(UTC)
-    # reviewed_by_id is set from the logged-in user once authentication exists (Phase 8).
+    incident.reviewed_by_id = user_id
     await session.commit()
     return incident
 

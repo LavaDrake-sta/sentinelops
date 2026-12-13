@@ -11,6 +11,8 @@ API_URL="${api_url}"
 ADMIN_CIDR="${admin_cidr}"
 REGION="${region}"
 PARAM="${join_token_parameter}"
+ADMIN_EMAIL="${admin_email}"
+ADMIN_PARAM="${admin_password_parameter}"
 
 # --- 2 GB swap: building the frontend image on a 2 GB instance needs headroom -------
 if ! swapon --show | grep -q /swapfile; then
@@ -31,8 +33,10 @@ systemctl enable --now docker
 # --- the platform (Docker Compose) ---------------------------------------------------
 git clone --depth 1 --branch "${git_ref}" https://github.com/LavaDrake-sta/sentinelops.git /opt/sentinelops
 cd /opt/sentinelops
-# The database password is generated here and never leaves this machine.
+# Passwords are generated here. The database one never leaves this machine; the admin
+# one is put in Parameter Store (encrypted) so you can read it with your AWS credentials.
 umask 077
+ADMIN_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')
 cat > .env <<EOF
 POSTGRES_USER=sentinel
 POSTGRES_PASSWORD=$(openssl rand -hex 24)
@@ -40,10 +44,15 @@ POSTGRES_DB=sentinelops
 ENVIRONMENT=production
 LOG_LEVEL=INFO
 PUBLIC_API_URL=$API_URL
+BOOTSTRAP_ADMIN_EMAIL=$ADMIN_EMAIL
+BOOTSTRAP_ADMIN_PASSWORD=$ADMIN_PASSWORD
 EOF
 umask 022
 echo "== building and starting containers $(date -Is)"
 docker compose up -d --build --wait
+aws ssm put-parameter --region "$REGION" --name "$ADMIN_PARAM" --type SecureString \
+  --overwrite --value "$ADMIN_PASSWORD" >/dev/null
+echo "== admin password published to $ADMIN_PARAM"
 
 # --- Caddy: HTTPS (Let's Encrypt) + access control -----------------------------------
 cat > /etc/caddy/Caddyfile <<EOF
@@ -61,7 +70,8 @@ $DOMAIN {
 		reverse_proxy 127.0.0.1:8080
 	}
 
-	# Dashboard and management API: admin network only (user login arrives in Phase 8).
+	# Dashboard and management API: sign-in required, and still only from the admin
+	# network - two independent locks (defence in depth) while this is a demo.
 	@admin remote_ip $ADMIN_CIDR
 	handle @admin {
 		reverse_proxy 127.0.0.1:8080
@@ -80,7 +90,19 @@ for _ in $(seq 1 60); do
   sleep 10
 done
 
-api() { curl -sf -H 'Content-Type: application/json' "http://127.0.0.1:8000$1" "$${@:2}"; }
+# Sign in as the bootstrap admin. The cookie is HTTPS-only, so it is passed by hand to
+# the backend's local http port instead of through a cookie jar.
+for _ in $(seq 1 30); do
+  SESSION=$(curl -si -H 'Content-Type: application/json' http://127.0.0.1:8000/api/v1/auth/login \
+    -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" \
+    | sed -n 's/^set-cookie: *\(sentinelops_session=[^;]*\).*/\1/ip' | tr -d '\r')
+  [ -n "$SESSION" ] && break
+  sleep 5
+done
+api() {
+  curl -sf -H 'Content-Type: application/json' -H "Cookie: $SESSION" \
+    -H 'X-Requested-With: SentinelOps' "http://127.0.0.1:8000$1" "$${@:2}"
+}
 
 # --- web fleet: a group + a join token, published encrypted in Parameter Store --------
 GROUP_ID=$(api /api/v1/server-groups -X POST \

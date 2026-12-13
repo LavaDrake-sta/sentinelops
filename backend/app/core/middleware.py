@@ -18,7 +18,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.exceptions import error_body
-from app.core.logging import request_id_ctx
+from app.core.logging import client_ip_ctx, request_id_ctx
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -47,6 +47,8 @@ class RequestContextMiddleware:
 
         request_id = _incoming_request_id(scope) or uuid.uuid4().hex
         token = request_id_ctx.set(request_id)
+        client = scope.get("client")
+        ip_token = client_ip_ctx.set(client[0] if client else None)
         started = time.perf_counter()
         status_code = 500
         response_started = False
@@ -88,3 +90,4 @@ class RequestContextMiddleware:
                 },
             )
             request_id_ctx.reset(token)
+            client_ip_ctx.reset(ip_token)

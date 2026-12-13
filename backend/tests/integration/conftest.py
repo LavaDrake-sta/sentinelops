@@ -18,7 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from alembic import command
+from app.auth.passwords import hash_password
 from app.db.session import get_session
+from app.models.enums import UserRole
+from app.models.user import User
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -75,11 +78,67 @@ async def db_session() -> AsyncIterator[AsyncSession]:
         await engine.dispose()
 
 
+TEST_PASSWORD = "correct horse battery staple"
+CSRF = {"X-Requested-With": "SentinelOps"}
+
+
+async def make_user(db_session: AsyncSession, email: str, role: UserRole) -> None:
+    db_session.add(
+        User(
+            email=email,
+            display_name=email.split("@")[0],
+            role=role,
+            password_hash=hash_password(TEST_PASSWORD),
+        )
+    )
+    await db_session.commit()
+
+
+async def signed_in_client(app: FastAPI, email: str) -> AsyncClient:
+    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=CSRF)
+    await client.__aenter__()
+    response = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": TEST_PASSWORD}
+    )
+    assert response.status_code == 200, response.text
+    return client
+
+
 @pytest.fixture
-async def api(app: FastAPI, db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+async def anon(app: FastAPI, db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+    """Not signed in (agents, probes, the login page)."""
+
     async def _session_override() -> AsyncIterator[AsyncSession]:
         yield db_session
 
     app.dependency_overrides[get_session] = _session_override
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
+
+
+@pytest.fixture
+async def api(
+    app: FastAPI, db_session: AsyncSession, anon: AsyncClient
+) -> AsyncIterator[AsyncClient]:
+    """Signed in as an admin: the default for tests that are not about permissions."""
+    await make_user(db_session, "admin@example.com", UserRole.ADMIN)
+    client = await signed_in_client(app, "admin@example.com")
+    yield client
+    await client.aclose()
+
+
+@pytest.fixture
+async def as_role(app: FastAPI, db_session: AsyncSession, anon: AsyncClient):  # type: ignore[no-untyped-def]
+    """as_role("viewer") -> a client signed in as a fresh user with that role."""
+    clients: list[AsyncClient] = []
+
+    async def make(role: str) -> AsyncClient:
+        email = f"{role}-{len(clients)}@example.com"
+        await make_user(db_session, email, UserRole(role))
+        client = await signed_in_client(app, email)
+        clients.append(client)
+        return client
+
+    yield make
+    for client in clients:
+        await client.aclose()

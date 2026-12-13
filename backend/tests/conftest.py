@@ -33,6 +33,7 @@ def settings() -> Settings:
         readiness_timeout_seconds=0.2,
         background_jobs_enabled=False,
         public_api_url="https://ops.example.com",
+        session_cookie_secure=False,  # the test client talks plain http
     )
 
 

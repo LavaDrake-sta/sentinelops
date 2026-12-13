@@ -3,6 +3,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import Settings
 from app.main import create_app
@@ -50,11 +51,35 @@ async def test_publish_without_clients_is_a_no_op() -> None:
     await Hub().publish({"type": "fleet.changed"})
 
 
-def test_websocket_endpoint_registers_and_receives(settings: Settings) -> None:
+def test_websocket_endpoint_registers_and_receives(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def signed_in(*_: object) -> object:
+        return object()  # stands in for the User behind a valid session cookie
+
+    monkeypatch.setattr("app.api.v1.live.websocket_user", signed_in)
     app = create_app(settings)
     with TestClient(app) as client, client.websocket_connect("/api/v1/live") as ws:
         hub: Hub = app.state.hub
         assert hub.connections == 1
         client.portal.call(hub.publish, {"type": "fleet.changed"})  # type: ignore[union-attr]
         assert ws.receive_json() == {"type": "fleet.changed"}
+    assert app.state.hub.connections == 0
+
+
+def test_websocket_without_a_session_is_refused(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nobody(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr("app.api.v1.live.websocket_user", nobody)
+    app = create_app(settings)
+    with (
+        TestClient(app) as client,
+        pytest.raises(WebSocketDisconnect) as refused,
+        client.websocket_connect("/api/v1/live"),
+    ):
+        pass
+    assert refused.value.code == 4401
     assert app.state.hub.connections == 0

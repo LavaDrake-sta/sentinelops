@@ -29,6 +29,12 @@ variable "alert_email" {
   type        = string
 }
 
+variable "admin_email" {
+  description = "Sign-in email of the first dashboard admin (defaults to alert_email)."
+  type        = string
+  default     = null
+}
+
 variable "monthly_budget_usd" {
   description = "Monthly cost alert threshold in USD."
   type        = number

@@ -13,6 +13,7 @@ Run it with the Python that has the agent installed (agent/.venv).
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import os
 import platform
@@ -26,13 +27,17 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 
 
+_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+
 def call(api: str, method: str, path: str, body: Any = None) -> Any:
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(api + "/api" + path, data=data, method=method)
     req.add_header("Accept", "application/json")
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    req.add_header("X-Requested-With", "SentinelOps")
+    with _opener.open(req, timeout=15) as resp:
         raw = resp.read()
     return json.loads(raw) if raw else None
 
@@ -42,8 +47,17 @@ def main() -> int:
     parser.add_argument("--api", default="http://127.0.0.1:8080")
     parser.add_argument("--name", default=socket.gethostname().lower())
     parser.add_argument("--interval", default="5", help="seconds between snapshots")
+    parser.add_argument("--email", default=os.environ.get("SENTINELOPS_EMAIL", "admin@example.com"))
+    parser.add_argument(
+        "--password",
+        default=os.environ.get("SENTINELOPS_PASSWORD", os.environ.get("BOOTSTRAP_ADMIN_PASSWORD")),
+    )
     args = parser.parse_args()
     api = args.api.rstrip("/")
+    if not args.password:
+        print("Set SENTINELOPS_PASSWORD (an admin's password) or pass --password", file=sys.stderr)
+        return 2
+    call(api, "POST", "/v1/auth/login", {"email": args.email, "password": args.password})
 
     server = next((s for s in call(api, "GET", "/v1/servers?limit=200")["items"] if s["name"] == args.name), None)
     if server is None:

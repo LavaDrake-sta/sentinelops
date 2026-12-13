@@ -24,8 +24,11 @@ async function request<T>(method: string, path: string, body?: unknown, init?: R
   const response = await fetch(`/api${path}`, {
     ...init,
     method,
+    credentials: "same-origin",
     headers: {
       Accept: "application/json",
+      // CSRF guard the API requires on changes (a cross-site form cannot set it).
+      "X-Requested-With": "SentinelOps",
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
     },

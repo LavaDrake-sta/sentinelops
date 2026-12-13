@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.cookiejar
+import os
 import json
 import math
 import random
@@ -80,19 +82,28 @@ LOGS = {
 
 
 class Api:
+    """JSON over HTTP with a cookie jar: the session cookie from /auth/login is kept."""
+
     def __init__(self, base: str) -> None:
         self.base = base.rstrip("/")
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+        )
+
+    def login(self, email: str, password: str) -> None:
+        self.call("POST", "/v1/auth/login", {"email": email, "password": password})
 
     def call(self, method: str, path: str, body: Any = None, token: str | None = None) -> Any:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.base + "/api" + path, data=data, method=method)
         req.add_header("Accept", "application/json")
+        req.add_header("X-Requested-With", "SentinelOps")  # the dashboard's CSRF header
         if data is not None:
             req.add_header("Content-Type", "application/json")
         if token:
             req.add_header("Authorization", f"Bearer {token}")
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with self.opener.open(req, timeout=30) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
             raise SystemExit(f"{method} {path} -> {exc.code}: {exc.read().decode(errors='replace')}") from exc
@@ -312,10 +323,19 @@ def main() -> None:
     parser.add_argument("--api", default="http://127.0.0.1:8080", help="dashboard/API base URL")
     parser.add_argument("--hours", type=int, default=24, help="hours of history to back-fill")
     parser.add_argument("--live-for", type=int, default=0, help="keep live servers reporting for N seconds")
+    parser.add_argument("--email", default=os.environ.get("SENTINELOPS_EMAIL", "admin@example.com"))
+    parser.add_argument(
+        "--password",
+        default=os.environ.get("SENTINELOPS_PASSWORD", os.environ.get("BOOTSTRAP_ADMIN_PASSWORD")),
+        help="admin password (or SENTINELOPS_PASSWORD)",
+    )
     args = parser.parse_args()
+    if not args.password:
+        raise SystemExit("Set SENTINELOPS_PASSWORD (an admin's password) or pass --password")
 
     api = Api(args.api)
     api.wait_ready()
+    api.login(args.email, args.password)
     rnd = random.Random(7)
     now = datetime.now(UTC).replace(microsecond=0)
     boot = now - timedelta(days=12, hours=5)
