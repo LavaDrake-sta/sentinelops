@@ -102,15 +102,16 @@ after its checks pass on a real machine.
 - [x] Pending until a person reviews it with a note; only then deletable (enforced by a DB trigger)
 - [x] Charts: rule limits as lines, points over the limit marked, incidents in range linked
 
-## ⬜ Phase 7b — Host security monitoring
-A security module inside the existing agent (one agent per server; can be turned off).
-- [ ] Who is logged in and from where: active sessions with user, source IP and start time (SSH, SSM, console)
-- [ ] Failed logins and brute force: many failures from one IP in a short window; `sudo` use and failures
-- [ ] New listening ports: a process starts listening on a port that was not open before
-- [ ] Sensitive file changes: `authorized_keys`, `/etc/passwd`, `/etc/shadow` (hash only), `sshd_config`, sudoers
-- [ ] Security events table and a **Security** tab per server; fleet-wide security view
-- [ ] Alert rules for each detection (feeds the Phase 7 engine)
-- [ ] Demo: failed SSH logins against a test server → brute-force alert with the attacker's IP
+## ✅ Phase 7b — Host security monitoring
+A security module inside the existing agent (0.4.0; one agent per server; can be turned off).
+- [x] Who is logged in and from where: sessions with user, source address and start time
+- [x] Failed logins and brute force per source address; accepted logins; `sudo` use and refusals
+- [x] New listening ports: compared with the server's previous state (first report = baseline)
+- [x] Sensitive file changes: `authorized_keys`, `passwd`, `shadow` (hash only), `group`, sudoers, `sshd_config`
+- [x] Security events table, a **Security** tab per server and a fleet-wide Security page
+- [x] Alert rules for each detection; incidents pin sessions, ports and the security events before
+- [x] Least privilege: only `CAP_DAC_READ_SEARCH` added to the agent's service
+- [x] Demo: brute force from a documentation address, a new port 4444 (`nc`), a changed `authorized_keys`
 
 ## ⬜ Phase 8 — Authentication and security
 - [ ] Users with Argon2id password hashing

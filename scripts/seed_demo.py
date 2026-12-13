@@ -117,6 +117,8 @@ def wave(t: datetime, base: float, spread: float, rnd: random.Random) -> float:
     return max(0.5, min(99.5, base + spread * daily + rnd.gauss(0, spread / 4)))
 
 
+# One login that stays open for the whole demo (a real session has a fixed start time).
+SESSION_START = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=12)
 KEYS_BEFORE = hashlib.sha256(b"ssh-ed25519 AAAA ops").hexdigest()
 KEYS_AFTER = hashlib.sha256(b"ssh-ed25519 AAAA ops\nssh-rsa BBBB unknown").hexdigest()
 PORTS = {"web": [22, 80, 443, 9100], "db": [22, 5432, 6432, 9100], "cache": [22, 6379]}
@@ -130,7 +132,7 @@ def security_state(spec: dict[str, Any], t: datetime, *, changed: bool = False) 
     keys = KEYS_AFTER if changed and spec["name"] == "web-1" else KEYS_BEFORE
     sessions = (
         [{"user": "ec2-user", "terminal": "pts/0", "host": "198.51.100.4",
-          "started_at": (t - timedelta(minutes=12)).isoformat()}]
+          "started_at": SESSION_START.isoformat()}]
         if spec["name"] == "payments-db"
         else []
     )

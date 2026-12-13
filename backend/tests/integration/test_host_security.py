@@ -238,3 +238,30 @@ async def test_malformed_security_events_are_rejected(api: AsyncClient) -> None:
     )
 
     assert response.status_code == 422
+
+
+async def test_a_session_whose_start_time_jitters_is_still_one_session(api: AsyncClient) -> None:
+    fleet = Fleet(api)
+    server_id = await fleet.add("web-1")
+    start = NOW.replace(second=10) - timedelta(minutes=30)
+
+    def with_session(started: datetime) -> dict[str, Any]:
+        return state(
+            sessions=[
+                {
+                    "user": "ec2-user",
+                    "terminal": "pts/0",
+                    "host": "198.51.100.4",
+                    "started_at": started.isoformat(),
+                }
+            ]
+        )
+
+    await report_state(fleet, "web-1", NOW - timedelta(seconds=30), with_session(start))
+    await report_state(
+        fleet, "web-1", NOW - timedelta(seconds=15), with_session(start + timedelta(seconds=2))
+    )
+    await report_state(fleet, "web-1", NOW, state())  # logged out
+
+    events = (await api.get("/api/v1/security/events", params={"server_id": str(server_id)})).json()
+    assert [e["kind"] for e in events["items"]] == ["session_closed"]

@@ -70,7 +70,10 @@ def diff_states(
     new_state = new.model_dump(mode="json")
 
     def session_key(s: dict[str, Any]) -> tuple[Any, ...]:
-        return (s["user"], s.get("terminal"), s.get("host"), s["started_at"])
+        # Start time to the minute: a session is the same session even if the reported
+        # start jitters by a few seconds between reports.
+        started = datetime.fromisoformat(s["started_at"]).replace(second=0, microsecond=0)
+        return (s["user"], s.get("terminal"), s.get("host"), started)
 
     old_sessions = {session_key(s): s for s in old["sessions"]}
     new_sessions = {session_key(s): s for s in new_state["sessions"]}
