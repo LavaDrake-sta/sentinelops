@@ -30,6 +30,7 @@ from sentinel_agent.runtime import (
     default_state_dir,
 )
 from sentinel_agent.schemas import MetricsBatch
+from sentinel_agent.security.auth import AuthEventCollector
 from sentinel_agent.snapshot import SnapshotCollector, build_agent_info
 from sentinel_agent.transport import HttpSender
 
@@ -88,11 +89,17 @@ def run_service(config: AgentConfig) -> int:
         agent_handler=agent_handler,
     )
 
+    auth_events = (
+        AuthEventCollector(state)
+        if config.security.enabled and config.security.auth_events
+        else None
+    )
+
     info = build_agent_info()
     if info.machine_id is None:
         logger.warning("machine_id_unavailable")
     agent = Agent(
-        collect=SnapshotCollector(config.collection).collect,
+        collect=SnapshotCollector(config.collection, security=config.security).collect,
         sender=HttpSender(
             str(config.api_url),
             config.resolve_token(),
@@ -108,6 +115,8 @@ def run_service(config: AgentConfig) -> int:
         collect_logs=logs.collect,
         log_buffer=BoundedBuffer(config.logs.buffer_max_entries),
         max_logs_per_request=config.logs.max_entries_per_request,
+        collect_security_events=auth_events.collect if auth_events else None,
+        security_buffer=BoundedBuffer(config.security.buffer_max_events) if auth_events else None,
     )
 
     def _handle_signal(signum: int, _frame: FrameType | None) -> None:

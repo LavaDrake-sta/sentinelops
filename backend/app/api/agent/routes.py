@@ -6,9 +6,11 @@ an agent credential can only push data for its own server, nothing else.
 
 import logging
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Request, status
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import RateLimitedError, UnauthorizedError
@@ -22,9 +24,11 @@ from app.schemas.agent_api import (
     IngestResult,
     LogBatchIn,
     MetricsBatchIn,
+    SecurityEventBatchIn,
 )
 from app.services.agents import authenticate_agent, enroll
 from app.services.ingestion import ingest_logs, ingest_metrics
+from app.services.security import ingest_security_events
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +104,25 @@ async def push_metrics(
     await hub.publish({"type": "server.metrics", "server_id": str(outcome.server_id)})
     if outcome.status_changed:
         await hub.publish({"type": "fleet.changed"})
+    if outcome.security_events:
+        await hub.publish({"type": "server.security", "server_id": str(outcome.server_id)})
     return outcome.result
+
+
+@router.post("/security-events", response_model=IngestResult, status_code=status.HTTP_202_ACCEPTED)
+async def push_security_events(
+    batch: SecurityEventBatchIn, agent: CurrentAgent, request: Request, session: Session
+) -> IngestResult:
+    """Logins and sudo read from the journal (agent >= 0.4)."""
+    server_id = agent.server_id
+    accepted, duplicates = await ingest_security_events(session, server_id, batch)
+    await session.execute(
+        update(Agent).where(Agent.id == agent.id).values(last_seen_at=datetime.now(UTC))
+    )
+    await session.commit()
+    if accepted:
+        await hub_of(request).publish({"type": "server.security", "server_id": str(server_id)})
+    return IngestResult(accepted=accepted, duplicates=duplicates)
 
 
 @router.post("/logs", response_model=IngestResult, status_code=status.HTTP_202_ACCEPTED)

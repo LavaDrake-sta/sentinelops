@@ -32,6 +32,7 @@ from app.models.metrics import (
 )
 from app.models.server import Agent, Server
 from app.schemas.agent_api import AgentInfoIn, IngestResult, LogBatchIn, MetricsBatchIn
+from app.services.security import apply_security_state
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,7 @@ class MetricsOutcome:
     result: IngestResult
     server_id: uuid.UUID
     status_changed: bool
+    security_events: int = 0
 
 
 async def ingest_metrics(
@@ -138,6 +140,16 @@ async def ingest_metrics(
                     insert(model), [{**common, **row.model_dump()} for row in rows]
                 )
 
+    # Security state: compare only the newest state in the batch with the stored one.
+    with_security = [s for s in batch.snapshots if s.security is not None]
+    security_events = 0
+    if with_security:
+        newest = max(with_security, key=lambda s: s.collected_at)
+        assert newest.security is not None  # noqa: S101 - filtered above
+        security_events = await apply_security_state(
+            session, server_id, newest.collected_at, newest.security
+        )
+
     now = datetime.now(UTC)
     info = batch.agent
     await session.execute(
@@ -165,6 +177,7 @@ async def ingest_metrics(
         result=IngestResult(accepted=accepted, duplicates=len(batch.snapshots) - accepted),
         server_id=server_id,
         status_changed=status_changed,
+        security_events=security_events,
     )
 
 

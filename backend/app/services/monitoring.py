@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.enums import ServerStatus
 from app.models.logs import LogEntry
 from app.models.metrics import MetricSnapshot
+from app.models.security import SecurityEvent
 from app.models.server import Agent, Server
 
 logger = logging.getLogger(__name__)
@@ -59,10 +60,12 @@ async def purge_old_data(
     to block ingestion. (At larger scale: partition by day and DROP PARTITION instead.)
     """
     now = now or datetime.now(UTC)
-    removed = {"snapshots": 0, "logs": 0}
+    removed = {"snapshots": 0, "logs": 0, "security_events": 0}
     for key, model, column, days in (
         ("snapshots", MetricSnapshot, MetricSnapshot.collected_at, metrics_days),
         ("logs", LogEntry, LogEntry.logged_at, logs_days),
+        # Security events follow the log retention; incidents keep their own copy.
+        ("security_events", SecurityEvent, SecurityEvent.occurred_at, logs_days),
     ):
         cutoff = now - timedelta(days=days)
         while True:

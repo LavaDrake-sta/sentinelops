@@ -79,6 +79,61 @@ class TopProcess(BaseModel):
     started_at: float | None = Field(default=None, description="Unix time the process started")
 
 
+class LoginSession(BaseModel):
+    """Someone logged in right now (SSH, SSM shell, console)."""
+
+    user: str
+    terminal: str | None
+    host: str | None = Field(description="Remote address the session came from, if any")
+    started_at: AwareDatetime
+
+
+class ListeningSocket(BaseModel):
+    protocol: Literal["tcp", "tcp6"]
+    address: str
+    port: int = Field(ge=0, le=65535)
+    pid: int | None
+    process: str | None = Field(description="Known only for processes the agent may inspect")
+
+
+class WatchedFile(BaseModel):
+    path: str
+    status: Literal["ok", "missing", "unreadable"]
+    sha256: str | None = None
+    size_bytes: int | None = None
+    modified_at: AwareDatetime | None = None
+
+
+class SecurityState(BaseModel):
+    """Point-in-time security state; the server compares consecutive states."""
+
+    sessions: list[LoginSession]
+    listening: list[ListeningSocket]
+    files: list[WatchedFile]
+
+
+SecurityEventKind = Literal[
+    "login_failed", "invalid_user", "login_succeeded", "sudo", "sudo_failed",
+]  # fmt: skip
+
+
+class SecurityEvent(BaseModel):
+    """An authentication event read from the system journal."""
+
+    kind: SecurityEventKind
+    occurred_at: AwareDatetime
+    user: str | None
+    source_ip: str | None
+    message: str = Field(max_length=2000)
+    detail: dict[str, str] = Field(default_factory=dict)
+    dedup_key: str = Field(min_length=8, max_length=64)
+
+
+class SecurityEventBatch(BaseModel):
+    schema_version: Literal[1] = 1
+    events: list[SecurityEvent]
+
+
 class ServiceStatus(BaseModel):
     name: str
     load_state: str
@@ -96,6 +151,7 @@ class Snapshot(BaseModel):
     processes: list[ProcessMetrics]
     services: list[ServiceStatus]
     top_processes: list[TopProcess] = Field(default_factory=list)
+    security: SecurityState | None = None
     collector_errors: list[str] = Field(
         default_factory=list, description="Collectors that failed during this cycle"
     )

@@ -22,6 +22,8 @@ from pydantic import (
     model_validator,
 )
 
+from sentinel_agent.security.state import DEFAULT_WATCHED_FILES
+
 ENV_PREFIX = "SENTINEL_AGENT_"
 # systemd unit names: letters, digits and :-_.@\ ; must not start with "-" (would look like a flag).
 _UNIT_NAME = re.compile(r"^[A-Za-z0-9:_.@\\][A-Za-z0-9:_.@\\-]*$")
@@ -73,6 +75,20 @@ class LogsConfig(BaseModel):
     max_entries_per_request: int = Field(default=500, ge=1, le=1000)
 
 
+class SecurityConfig(BaseModel):
+    """Host security signals (see docs/security.md)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    auth_events: bool = Field(default=True, description="Logins and sudo from the journal")
+    watched_files: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_WATCHED_FILES),
+        description="Paths or glob patterns whose content changes are reported",
+    )
+    buffer_max_events: int = Field(default=5000, ge=1, le=100_000)
+
+
 class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -95,6 +111,7 @@ class AgentConfig(BaseModel):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     collection: CollectionConfig = Field(default_factory=CollectionConfig)
     logs: LogsConfig = Field(default_factory=LogsConfig)
+    security: SecurityConfig = Field(default_factory=SecurityConfig)
 
     # Defaults: /var/lib/sentinelops and /run/sentinelops when run by systemd.
     state_dir: Path | None = None

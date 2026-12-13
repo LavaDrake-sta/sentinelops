@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.enums import IncidentStatus, Severity
 from app.models.incidents import Incident
 from app.models.logs import LogEntry
+from app.models.security import SecurityEvent, ServerSecurityState
 from app.models.server import Server
 from app.services.telemetry import latest_state
 
@@ -20,6 +21,7 @@ from app.services.telemetry import latest_state
 LOGS_BEFORE = timedelta(minutes=5)
 LOGS_AFTER = timedelta(minutes=2)
 MAX_LOG_LINES = 300
+SECURITY_LOOKBACK = timedelta(minutes=15)
 
 
 async def _logs_around(
@@ -45,6 +47,38 @@ async def _logs_around(
         }
         for r in rows.all()
     ]
+
+
+async def _security_context(
+    session: AsyncSession, server_id: uuid.UUID, at: datetime
+) -> dict[str, Any]:
+    """Who was logged in, what was listening, and the security events just before."""
+    state = await session.get(ServerSecurityState, server_id)
+    events = await session.scalars(
+        select(SecurityEvent)
+        .where(
+            SecurityEvent.server_id == server_id,
+            SecurityEvent.occurred_at >= at - SECURITY_LOOKBACK,
+            SecurityEvent.occurred_at <= at,
+        )
+        .order_by(SecurityEvent.occurred_at.desc())
+        .limit(100)
+    )
+    return {
+        "sessions": state.sessions if state else [],
+        "listening": state.listening if state else [],
+        "events": [
+            {
+                "occurred_at": e.occurred_at.isoformat(),
+                "kind": e.kind,
+                "user_name": e.user_name,
+                "source_ip": str(e.source_ip) if e.source_ip else None,
+                "resource": e.resource,
+                "message": e.message,
+            }
+            for e in events.all()
+        ],
+    }
 
 
 async def pin_incident(
@@ -74,7 +108,10 @@ async def pin_incident(
         threshold=threshold,
         occurred_at=at,
         snapshot_at=state.collected_at,
-        context=state.model_dump(mode="json", exclude={"collected_at"}),
+        context={
+            **state.model_dump(mode="json", exclude={"collected_at"}),
+            "security": await _security_context(session, server_id, at),
+        },
         logs=await _logs_around(session, server_id, at),
     )
     session.add(incident)

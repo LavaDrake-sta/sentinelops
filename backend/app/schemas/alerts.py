@@ -14,7 +14,13 @@ from app.models.enums import (
 )
 from app.schemas.common import ORMModel
 
-_STATE_METRICS = (AlertMetric.HEARTBEAT, AlertMetric.SERVICE_DOWN, AlertMetric.PROCESS_DOWN)
+_STATE_METRICS = (
+    AlertMetric.HEARTBEAT,
+    AlertMetric.SERVICE_DOWN,
+    AlertMetric.PROCESS_DOWN,
+    AlertMetric.NEW_LISTENING_PORT,
+    AlertMetric.SENSITIVE_FILE_CHANGED,
+)
 _ANOMALY_METRICS = (AlertMetric.CPU_PERCENT, AlertMetric.MEMORY_PERCENT)
 
 

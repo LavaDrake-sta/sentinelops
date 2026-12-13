@@ -20,7 +20,7 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from sentinel_agent import __version__
-from sentinel_agent.schemas import LogBatch, MetricsBatch
+from sentinel_agent.schemas import LogBatch, MetricsBatch, SecurityEventBatch
 
 
 class TransportError(Exception):
@@ -53,6 +53,8 @@ class Sender(Protocol):
 
     def send_logs(self, batch: LogBatch) -> None: ...
 
+    def send_security_events(self, batch: SecurityEventBatch) -> None: ...
+
 
 def parse_retry_after(value: str | None) -> float | None:
     """Retry-After is either delay-seconds or an HTTP date (RFC 9110)."""
@@ -78,6 +80,7 @@ def _error_detail(body: bytes) -> str:
 
 METRICS_PATH = "/api/agent/v1/metrics"
 LOGS_PATH = "/api/agent/v1/logs"
+SECURITY_PATH = "/api/agent/v1/security-events"
 
 
 class HttpSender:
@@ -102,6 +105,9 @@ class HttpSender:
 
     def send_logs(self, batch: LogBatch) -> None:
         self._post(LOGS_PATH, batch)
+
+    def send_security_events(self, batch: SecurityEventBatch) -> None:
+        self._post(SECURITY_PATH, batch)
 
     def _post(self, path: str, payload: BaseModel) -> None:
         request = urllib.request.Request(  # noqa: S310 - scheme validated in config (https/http only)

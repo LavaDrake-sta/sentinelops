@@ -403,7 +403,7 @@ async def test_retention_removes_old_metrics_and_logs(
 
     removed = await purge_old_data(db_session, metrics_days=7, logs_days=14)
 
-    assert removed == {"snapshots": 1, "logs": 1}
+    assert removed == {"snapshots": 1, "logs": 1, "security_events": 0}
     assert await db_session.scalar(text("SELECT count(*) FROM cpu_metrics")) == 1  # cascade
 
 

@@ -12,7 +12,15 @@ from typing import Any
 
 from sentinel_agent.backoff import Backoff
 from sentinel_agent.buffer import BoundedBuffer
-from sentinel_agent.schemas import AgentInfo, LogBatch, LogEntry, MetricsBatch, Snapshot
+from sentinel_agent.schemas import (
+    AgentInfo,
+    LogBatch,
+    LogEntry,
+    MetricsBatch,
+    SecurityEvent,
+    SecurityEventBatch,
+    Snapshot,
+)
 from sentinel_agent.transport import (
     AuthError,
     EndpointError,
@@ -41,6 +49,8 @@ class Agent:
         collect_logs: Callable[[], list[LogEntry]] | None = None,
         log_buffer: BoundedBuffer[LogEntry] | None = None,
         max_logs_per_request: int = 500,
+        collect_security_events: Callable[[], list[SecurityEvent]] | None = None,
+        security_buffer: BoundedBuffer[SecurityEvent] | None = None,
         clock: Callable[[], float] = time.monotonic,
         stop_event: threading.Event | None = None,
     ) -> None:
@@ -54,6 +64,8 @@ class Agent:
         self._collect_logs = collect_logs
         self.log_buffer = log_buffer
         self._log_chunk = max_logs_per_request
+        self._collect_security = collect_security_events
+        self.security_buffer = security_buffer
         self._clock = clock
         self.stop_event = stop_event or threading.Event()
         self.retry_at = 0.0
@@ -80,6 +92,8 @@ class Agent:
         self.buffer.append(self._collect())
         if self._collect_logs is not None and self.log_buffer is not None:
             self.log_buffer.extend(self._collect_logs())
+        if self._collect_security is not None and self.security_buffer is not None:
+            self.security_buffer.extend(self._collect_security())
         if self.buffer.dropped > self._reported_drops:
             logger.warning(
                 "buffer_full_dropped_oldest",
@@ -89,7 +103,8 @@ class Agent:
         self.flush()
 
     def flush(self) -> None:
-        """Metrics first (the dashboard's live view depends on them), then logs."""
+        """Metrics first (the dashboard's live view depends on them), then logs, then
+        security events."""
         if self._clock() < self.retry_at:
             return
         sent_all = self._drain(
@@ -99,11 +114,18 @@ class Agent:
             "snapshots",
         )
         if sent_all and self.log_buffer is not None:
-            self._drain(
+            sent_all = self._drain(
                 self.log_buffer,
                 self._log_chunk,
                 lambda chunk: self._sender.send_logs(LogBatch(entries=chunk)),
                 "log_entries",
+            )
+        if sent_all and self.security_buffer is not None:
+            self._drain(
+                self.security_buffer,
+                self._log_chunk,
+                lambda chunk: self._sender.send_security_events(SecurityEventBatch(events=chunk)),
+                "security_events",
             )
 
     def _drain(
