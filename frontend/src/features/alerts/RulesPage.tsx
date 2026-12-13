@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 
 import { ApiError, apiDelete, apiPatch, apiPost } from "../../api/client";
 import { keys, useAlertRules, useGroups, useServers } from "../../api/queries";
+import { useAuth } from "../../auth/AuthContext";
 import type { AlertMetric, AlertRule, AlertRuleInput, Comparison, DetectionMethod, Severity } from "../../api/types";
 import {
   FILTER_HINT,
@@ -259,6 +260,8 @@ export function RulesPage() {
   const servers = useServers();
   const groups = useGroups();
   const { create, update, remove } = useRuleMutations();
+  const { can } = useAuth();
+  const admin = can("admin");
   const [editing, setEditing] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
@@ -277,7 +280,7 @@ export function RulesPage() {
             </p>
           )}
         </div>
-        {editing !== "new" && (
+        {admin && editing !== "new" && (
           <button type="button" onClick={() => setEditing("new")} className="rounded-md bg-ink px-4 py-2 text-paper hover:bg-ink/85">
             New rule
           </button>
@@ -312,6 +315,7 @@ export function RulesPage() {
                   <input
                     type="checkbox"
                     checked={rule.enabled}
+                    disabled={!admin}
                     onChange={(e) => update.mutate({ id: rule.id, changes: { enabled: e.target.checked } })}
                     className="h-4 w-4 accent-ink"
                   />
@@ -329,10 +333,12 @@ export function RulesPage() {
                 <span className="w-20 text-right text-sm text-muted">
                   {rule.active_alerts ? `${rule.active_alerts} active` : ""}
                 </span>
-                <button type="button" onClick={() => setEditing(editing === rule.id ? null : rule.id)} className="text-sm underline-offset-2 hover:underline">
-                  Edit
-                </button>
-                {confirmDelete === rule.id ? (
+                {admin && (
+                  <button type="button" onClick={() => setEditing(editing === rule.id ? null : rule.id)} className="text-sm underline-offset-2 hover:underline">
+                    Edit
+                  </button>
+                )}
+                {!admin ? null : confirmDelete === rule.id ? (
                   <button type="button" onClick={() => remove.mutate(rule.id)} className="text-sm font-bold text-critical">
                     Confirm delete
                   </button>

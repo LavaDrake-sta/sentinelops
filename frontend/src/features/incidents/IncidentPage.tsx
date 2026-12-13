@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { ApiError, apiDelete, apiPost } from "../../api/client";
 import { keys, useIncident } from "../../api/queries";
+import { useAuth } from "../../auth/AuthContext";
 import type { Incident, IncidentLogLine } from "../../api/types";
 import { formatBytes, formatRate, formatTime, formatUptime } from "../../lib/format";
 import { KIND_LABEL } from "../security/describe";
@@ -70,6 +71,7 @@ function Logs({ lines, at, complete }: { lines: IncidentLogLine[]; at: string; c
 }
 
 function Review({ incident }: { incident: Incident }) {
+  const { can } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [note, setNote] = useState("");
@@ -97,7 +99,7 @@ function Review({ incident }: { incident: Incident }) {
         <h2 className="text-lg font-bold">Reviewed {incident.reviewed_at && formatTime(incident.reviewed_at)}</h2>
         <p dir="auto" className="whitespace-pre-wrap">{incident.review_note}</p>
         <div className="flex flex-wrap items-center gap-3">
-          {confirming ? (
+          {!can("admin") ? null : confirming ? (
             <>
               <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending} className="rounded-md bg-critical px-4 py-2 text-white disabled:opacity-60">
                 {remove.isPending ? "Deleting…" : "Delete for good"}
@@ -121,6 +123,9 @@ function Review({ incident }: { incident: Incident }) {
       <p className="text-sm text-muted">
         This incident stays pinned until someone looks at it and writes what happened. After that it can be deleted.
       </p>
+      {!can("operator") ? (
+        <p className="text-sm">An operator or admin reviews incidents. You can read everything here.</p>
+      ) : (
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -145,6 +150,7 @@ function Review({ incident }: { incident: Incident }) {
           {review.isPending ? "Saving…" : "Mark as reviewed"}
         </button>
       </form>
+      )}
       {error && <p role="alert" className="text-critical">{error instanceof ApiError ? error.detail : "Could not reach the backend."}</p>}
     </section>
   );

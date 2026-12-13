@@ -381,3 +381,30 @@ export interface IncidentSecurity {
   listening: ListeningSocket[];
   events: { occurred_at: string; kind: SecurityEventKind; user_name: string | null; source_ip: string | null; resource: string | null; message: string }[];
 }
+
+// ---- users and audit (Phase 8) ----
+
+export type UserRole = "viewer" | "operator" | "admin";
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  role: UserRole;
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+export interface AuditEntry {
+  id: number;
+  occurred_at: string;
+  actor_type: string;
+  actor_label: string | null;
+  action: string;
+  resource_type: string | null;
+  resource_id: string | null;
+  success: boolean;
+  ip: string | null;
+  details: Record<string, unknown>;
+}

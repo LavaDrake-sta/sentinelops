@@ -3,17 +3,38 @@ import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-/** Renders a page inside a router and a fresh query client, as main.tsx does. */
-export function renderPage(ui: ReactElement, { path = "/", route = "/" }: { path?: string; route?: string } = {}) {
+import type { User, UserRole } from "../api/types";
+import { AuthProvider } from "../auth/AuthContext";
+
+export function testUser(role: UserRole = "admin"): User {
+  return {
+    id: "u-1",
+    email: `${role}@example.com`,
+    display_name: role === "admin" ? "Adi" : `A ${role}`,
+    role,
+    is_active: true,
+    last_login_at: null,
+    created_at: "2026-12-01T10:00:00Z",
+  };
+}
+
+/** Renders a page inside a router, a fresh query client and a signed-in user (admin by
+ * default), as main.tsx does. */
+export function renderPage(
+  ui: ReactElement,
+  { path = "/", route = "/", role = "admin" }: { path?: string; route?: string; role?: UserRole } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[route]}>
-        <Routes>
-          <Route path={path} element={ui} />
-          <Route path="*" element={<p>other page</p>} />
-        </Routes>
-      </MemoryRouter>
+      <AuthProvider user={testUser(role)}>
+        <MemoryRouter initialEntries={[route]}>
+          <Routes>
+            <Route path={path} element={ui} />
+            <Route path="*" element={<p>other page</p>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
     </QueryClientProvider>,
   );
 }

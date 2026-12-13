@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+import { apiPost } from "../api/client";
 import { useFleetSummary } from "../api/queries";
+import { meKey, useAuth } from "../auth/AuthContext";
 import { HealthBadge } from "../features/system/HealthBadge";
 import type { LiveState } from "../live/useLiveUpdates";
 
@@ -48,7 +52,31 @@ function IncidentsLink() {
   );
 }
 
+function UserMenu() {
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const signOut = useMutation({
+    mutationFn: () => apiPost<null>("/v1/auth/logout"),
+    onSettled: () => {
+      queryClient.clear();
+      void queryClient.invalidateQueries({ queryKey: meKey });
+    },
+  });
+  return (
+    <span className="flex items-center gap-3 border-l border-rule pl-4">
+      <NavLink to="/account" className="flex flex-col leading-tight hover:underline">
+        <span className="font-bold">{user.display_name}</span>
+        <span className="text-xs text-muted">{user.role}</span>
+      </NavLink>
+      <button type="button" onClick={() => signOut.mutate()} className="text-muted hover:text-ink">
+        Sign out
+      </button>
+    </span>
+  );
+}
+
 export function Layout({ live, children }: { live: LiveState; children: ReactNode }) {
+  const { can } = useAuth();
   return (
     <div className="min-h-screen">
       <header className="border-b border-rule bg-surface">
@@ -69,15 +97,26 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
             <NavLink to="/security" className={navClass}>
               Security
             </NavLink>
-            <NavLink to="/servers/new" className={navClass}>
-              Add server
-            </NavLink>
+            {can("admin") && (
+              <>
+                <NavLink to="/servers/new" className={navClass}>
+                  Add server
+                </NavLink>
+                <NavLink to="/users" className={navClass}>
+                  Users
+                </NavLink>
+                <NavLink to="/audit" className={navClass}>
+                  Audit log
+                </NavLink>
+              </>
+            )}
           </nav>
           <div className="ml-auto flex items-center gap-4 text-sm">
             <span className="text-muted" aria-live="polite">
               {LIVE_TEXT[live]}
             </span>
             <HealthBadge />
+            <UserMenu />
           </div>
         </div>
       </header>
