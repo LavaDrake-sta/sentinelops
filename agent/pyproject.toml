@@ -17,6 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
   "pytest>=8.3",
+  "pytest-cov>=6.0",
   "ruff>=0.8",
   "mypy>=1.13",
   "types-psutil",
@@ -28,6 +29,13 @@ sentinel-agent = "sentinel_agent.__main__:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["sentinel_agent"]
+
+[tool.coverage.run]
+source = ["sentinel_agent"]
+branch = true
+
+[tool.coverage.report]
+skip_empty = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
