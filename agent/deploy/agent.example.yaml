@@ -31,3 +31,12 @@ logs:
   journald: true                        # all systemd units + kernel
   files: [/var/log/nginx/error.log]     # application log files to tail (rotation-aware)
   agent: true                           # the agent's own warnings
+
+# Recovery actions the dashboard may ask for (docs/adr/0008). Off by default. This list
+# is the last word on this host; the installer also writes the matching polkit rule
+# (sudo bash install.sh ... --allow-restart nginx). Health checks (read-only) are offered
+# for these units and for collection.services.
+recovery:
+  enabled: false
+  restart_services: []                  # e.g. [nginx]
+  timeout_seconds: 60

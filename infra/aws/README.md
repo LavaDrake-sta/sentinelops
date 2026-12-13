@@ -64,6 +64,29 @@ sudo tail -f /var/log/sentinelops-bootstrap.log
 
 (Session Manager needs the AWS CLI [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).)
 
+## Demo: restart nginx from the dashboard
+
+The web servers install the agent with `--allow-restart nginx`, so their agents offer it.
+The dashboard still allows nothing until an admin says so:
+
+1. Sign in (`terraform output admin_password_command` prints the command that reads the
+   password), open **web-1 → Recovery**, tick *Allow recovery actions on this server*, add
+   *Restart a service* `nginx.service`, and **Save**.
+2. Break it on purpose (Session Manager):
+   ```powershell
+   aws ssm start-session --region il-central-1 --target <one of: terraform output web_instance_ids>
+   sudo systemctl stop nginx
+   ```
+3. Within a minute the alert "nginx.service: service is down" opens, with an incident
+   pinned. It has a **Restart nginx.service** button. Confirm it.
+4. Within one report cycle (15 s) the history shows *Done*, `nginx.service is now active`,
+   and the alert resolves itself. The audit log (filter *Recovery*) shows who asked, the
+   agent taking it and the result.
+
+To check that the permission is exactly as narrow as intended, on the web server:
+`sudo -u sentinel-agent systemctl --no-ask-password stop nginx` is refused
+(only `restart` is allowed), and so is `... restart ssh`.
+
 ## Cost
 
 Rough on-demand prices; check the AWS pricing pages for your region.

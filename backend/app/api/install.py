@@ -16,6 +16,8 @@ from app.core.config import Settings
 
 router = APIRouter(tags=["install"])
 
+# The same directives as agent/deploy/sentinel-agent.service, without its comments
+# (tests/unit/test_install_script.py keeps the two in step).
 SYSTEMD_UNIT = """\
 [Unit]
 Description=SentinelOps monitoring agent
@@ -48,7 +50,8 @@ RestrictSUIDSGID=yes
 RestrictRealtime=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-CapabilityBoundingSet=
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 
 [Install]
 WantedBy=multi-user.target"""

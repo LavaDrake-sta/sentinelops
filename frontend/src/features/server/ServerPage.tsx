@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { useAlertRules, useAlerts, useIncidents, useLatest, useSeries, useServer } from "../../api/queries";
-import type { AlertMetric, AlertRule, IncidentSummary, Server, TimeRange } from "../../api/types";
+import { useAlertRules, useAlerts, useIncidents, useLatest, useRecovery, useSeries, useServer } from "../../api/queries";
+import type { Alert, AlertMetric, AlertRule, IncidentSummary, Server, TimeRange } from "../../api/types";
+import { useAuth } from "../../auth/AuthContext";
 import { StatusLamp } from "../../components/StatusLamp";
 import { formatAgo, formatBytes, formatUptime } from "../../lib/format";
 import { AlertList } from "../alerts/AlertList";
+import { ActionButton, RecoveryTab } from "../recovery/RecoveryTab";
 import { SecurityTab } from "../security/SecurityTab";
 import { LogsPanel } from "./LogsPanel";
 import { type ChartThreshold, MetricChart } from "./MetricChart";
@@ -27,16 +29,28 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
-function ActiveAlerts({ serverId }: { serverId: string }) {
+function ActiveAlerts({ server }: { server: Server }) {
+  const serverId = server.id;
   const alerts = useAlerts("active", serverId);
+  const recovery = useRecovery(serverId);
+  const { can } = useAuth();
   const items = alerts.data?.items ?? [];
   if (items.length === 0) return null;
+  // "nginx.service is down" + restarting nginx.service is allowed -> offer it right here.
+  const restartFor = (alert: Alert) => {
+    const o = recovery.data;
+    if (!o?.enabled || !can("operator")) return null;
+    const target = o.targets.find((t) => t.action_type === "restart_service" && t.target === alert.resource_key);
+    return target ? (
+      <ActionButton overview={o} serverName={server.name} target={target} alertId={alert.id} compact />
+    ) : null;
+  };
   return (
     <section aria-label="Active alerts" className="flex flex-col gap-2">
       <h2 className="font-bold">
         {items.length === 1 ? "1 active alert" : `${items.length} active alerts`}
       </h2>
-      <AlertList alerts={items} showServer={false} empty="" />
+      <AlertList alerts={items} showServer={false} empty="" extra={restartFor} />
     </section>
   );
 }
@@ -156,7 +170,7 @@ export function ServerPage() {
   const { serverId = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const requested = params.get("tab");
-  const tab = requested === "logs" || requested === "security" ? requested : "metrics";
+  const tab = requested === "logs" || requested === "security" || requested === "recovery" ? requested : "metrics";
   const server = useServer(serverId);
   const latest = useLatest(serverId);
 
@@ -210,11 +224,11 @@ export function ServerPage() {
         )}
       </div>
 
-      <ActiveAlerts serverId={serverId} />
+      <ActiveAlerts server={s} />
 
       <div className="flex flex-col gap-6">
         <div role="tablist" aria-label="Server views" className="flex gap-6 border-b border-rule">
-          {(["metrics", "logs", "security"] as const).map((t) => (
+          {(["metrics", "logs", "security", "recovery"] as const).map((t) => (
             <button
               key={t}
               role="tab"
@@ -223,7 +237,7 @@ export function ServerPage() {
               onClick={() => setParams(t === "metrics" ? {} : { tab: t })}
               className={`-mb-px border-b-2 pb-2 ${tab === t ? "border-ink font-bold" : "border-transparent text-muted hover:text-ink"}`}
             >
-              {t === "metrics" ? "Metrics" : t === "logs" ? "Logs" : "Security"}
+              {{ metrics: "Metrics", logs: "Logs", security: "Security", recovery: "Recovery" }[t]}
             </button>
           ))}
         </div>
@@ -231,8 +245,10 @@ export function ServerPage() {
             <Metrics server={s} />
           ) : tab === "logs" ? (
             <LogsPanel serverId={serverId} />
-          ) : (
+          ) : tab === "security" ? (
             <SecurityTab serverId={serverId} />
+          ) : (
+            <RecoveryTab server={s} />
           )}</div>
       </div>
     </div>

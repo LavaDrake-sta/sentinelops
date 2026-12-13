@@ -7,6 +7,7 @@ of them executes a given job at a time, with no extra infrastructure (Redis, cro
 import asyncio
 import contextlib
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
@@ -19,12 +20,14 @@ from app.alerts.notify import send_webhook
 from app.core.config import Settings
 from app.realtime.hub import Hub
 from app.services.monitoring import mark_offline_servers, purge_old_data
+from app.services.recovery import expire_actions
 
 logger = logging.getLogger(__name__)
 
 HEARTBEAT_LOCK_ID = 7_210_001
 RETENTION_LOCK_ID = 7_210_002
 ALERTS_LOCK_ID = 7_210_003
+RECOVERY_LOCK_ID = 7_210_004
 
 Job = Callable[[AsyncSession], Awaitable[object]]
 
@@ -112,10 +115,26 @@ class Scheduler:
                 if s.alert_webhook_url:
                     await send_webhook(s.alert_webhook_url, report)
 
+        async def recovery() -> None:
+            servers: list[uuid.UUID] = []
+
+            async def job(session: AsyncSession) -> None:
+                servers.extend(
+                    await expire_actions(
+                        session,
+                        result_deadline=timedelta(seconds=s.recovery_result_deadline_seconds),
+                    )
+                )
+
+            await run_locked(self._sessionmaker, RECOVERY_LOCK_ID, job)
+            for server_id in servers:
+                await self._hub.publish({"type": "server.recovery", "server_id": str(server_id)})
+
         self._tasks = [
             asyncio.create_task(_every(s.heartbeat_check_interval_seconds, "heartbeat", heartbeat)),
             asyncio.create_task(_every(s.alert_evaluation_interval_seconds, "alerts", alerts)),
             asyncio.create_task(_every(s.retention_interval_seconds, "retention", retention)),
+            asyncio.create_task(_every(s.recovery_expiry_interval_seconds, "recovery", recovery)),
         ]
         logger.info("scheduler_started")
 

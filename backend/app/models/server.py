@@ -106,6 +106,9 @@ class Agent(UUIDPrimaryKey, CreatedAt, Base):
     boot_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_ip: Mapped[str | None] = mapped_column(INET)
+    # What the agent's local allowlist permits, as the agent reports it (agent >= 0.5):
+    # {"restart_service": ["nginx.service"], "health_check": [...]}. NULL = not offered.
+    recovery_capabilities: Mapped[dict[str, list[str]] | None] = mapped_column(JSONB)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     server: Mapped[Server] = relationship(back_populates="agents")

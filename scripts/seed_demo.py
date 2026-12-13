@@ -6,6 +6,10 @@ log lines through the real agent API, then keeps "live" servers reporting so the
 dashboard updates in real time. One server stops reporting (it turns offline after the
 heartbeat timeout) and one never gets an agent (it stays "waiting for agent").
 
+Recovery demo: the web servers' agents offer restarts of nginx and shop-api. Once live,
+shop-api on web-2 fails; restart it from the dashboard and the simulated agent answers
+like the real one (systemctl restart, then is-active), and the service comes back.
+
 Standard library only, so it runs anywhere Python 3.10+ does:
 
     python scripts/seed_demo.py --api http://127.0.0.1:8080 --live-for 600
@@ -48,6 +52,16 @@ SERVICES = {
     "web": [("nginx.service", "active", "running"), ("shop-api.service", "active", "running")],
     "db": [("postgresql.service", "active", "running"), ("pgbouncer.service", "active", "running")],
 }
+# What the simulated agents' local allowlists offer (agent >= 0.5, --allow-restart).
+RECOVERY_OFFERS = {
+    "web": {
+        "restart_service": ["nginx.service", "shop-api.service"],
+        "health_check": ["nginx.service", "shop-api.service"],
+    },
+}
+# (server, unit) that is down right now; a restart from the dashboard brings it back.
+DOWN: set[tuple[str, str]] = set()
+
 PROCESSES = {"web": [("nginx", 5, 0.12), ("gunicorn", 9, 0.9)], "db": [("postgres", 14, 6.0)]}
 
 # name, user, share of the server's CPU, memory GiB, threads
@@ -260,7 +274,10 @@ def snapshot(spec: dict[str, Any], t: datetime, rnd: random.Random, boot: dateti
             for name, count, gib in PROCESSES.get(role, [])
         ],
         "services": [
-            {"name": n, "load_state": "loaded", "active_state": a, "sub_state": s} for n, a, s in SERVICES.get(role, [])
+            {"name": n, "load_state": "loaded", "active_state": a, "sub_state": s}
+            if (spec["name"], n) not in DOWN
+            else {"name": n, "load_state": "loaded", "active_state": "failed", "sub_state": "failed"}
+            for n, a, s in SERVICES.get(role, [])
         ],
         "top_processes": [
             {
@@ -282,7 +299,8 @@ def snapshot(spec: dict[str, Any], t: datetime, rnd: random.Random, boot: dateti
 
 def agent_info(spec: dict[str, Any], boot: datetime) -> dict[str, Any]:
     return {
-        "agent_version": "0.2.0",
+        "agent_version": "0.5.0",
+        "recovery": RECOVERY_OFFERS.get(spec["role"]),
         "hostname": f"ip-10-0-1-{10 + SERVERS.index(spec)}",
         "platform": "Linux",
         "platform_release": "6.1.115-126.197.amzn2023.x86_64",
@@ -295,6 +313,34 @@ def send_metrics(api: Api, spec: dict[str, Any], token: str, snaps: list[dict[st
     for i in range(0, len(snaps), 500):
         body = {"schema_version": 1, "agent": agent_info(spec, boot), "snapshots": snaps[i : i + 500]}
         api.call("POST", "/agent/v1/metrics", body, token)
+
+
+def answer_recovery(api: Api, spec: dict[str, Any], token: str) -> None:
+    """Act like agent 0.5: take at most one action, run it, report the result."""
+    for command in api.call("POST", "/agent/v1/recovery/claim", None, token)["commands"]:
+        started = datetime.now(UTC)
+        unit = command["target"]
+        if command["action_type"] == "restart_service":
+            DOWN.discard((spec["name"], unit))
+            output = f"$ systemctl restart {unit}\nexit code 0\n{unit} is now active"
+            result = {"succeeded": True, "exit_code": 0, "output": output}
+        else:
+            state = "failed" if (spec["name"], unit) in DOWN else "active"
+            output = f"ActiveState={state}\nSubState={'failed' if state == 'failed' else 'running'}\nMainPID=1042\nNRestarts=0"
+            result = {"succeeded": state == "active", "exit_code": 0, "output": output}
+        time.sleep(1.5)  # a restart takes a moment
+        result |= {"started_at": started.isoformat(), "finished_at": datetime.now(UTC).isoformat()}
+        api.call("POST", f"/agent/v1/recovery/{command['id']}/result", result, token)
+        print(f"{spec['name']}: ran {command['action_type']} {unit}")
+
+
+def allow_recovery(api: Api, server_id: str) -> None:
+    targets = [
+        {"action_type": "restart_service", "target": "nginx.service"},
+        {"action_type": "restart_service", "target": "shop-api.service"},
+        {"action_type": "health_check", "target": "nginx.service"},
+    ]
+    api.call("PUT", f"/v1/servers/{server_id}/recovery", {"enabled": True, "targets": targets})
 
 
 def ensure_group(api: Api, group: dict[str, Any]) -> str:
@@ -342,8 +388,10 @@ def main() -> None:
 
     group_ids = {g["name"]: ensure_group(api, g) for g in GROUPS}
     tokens: dict[str, str] = {}
+    server_ids: dict[str, str] = {}
     for spec in SERVERS:
         server_id = ensure_server(api, spec, group_ids)
+        server_ids[spec["name"]] = server_id
         if spec["live"] is None:
             print(f"{spec['name']}: created, no agent (stays 'waiting for agent')")
             continue
@@ -364,6 +412,20 @@ def main() -> None:
             api.call("POST", "/agent/v1/logs", {"entries": entries}, tokens[spec["name"]])
         print(f"{spec['name']}: {len(times)} snapshots, {len(entries)} log lines")
 
+    # Recovery: the live web servers allow restarts (their agents offer them already).
+    # One read-only check on web-1 gives the history a first, harmless entry.
+    for spec in SERVERS:
+        if spec["live"] and spec["role"] in RECOVERY_OFFERS:
+            allow_recovery(api, server_ids[spec["name"]])
+    api.call(
+        "POST",
+        f"/v1/servers/{server_ids['web-1']}/recovery/actions",
+        {"action_type": "health_check", "target": "nginx.service"},
+    )
+    answer_recovery(api, SERVERS[0], tokens["web-1"])
+    DOWN.add(("web-2", "shop-api.service"))
+    print("recovery: restarts allowed on web-1 and web-2; shop-api on web-2 is now failing")
+
     live = [s for s in SERVERS if s["live"]]
     deadline = time.monotonic() + args.live_for
     tick = 0
@@ -375,6 +437,8 @@ def main() -> None:
             # From the second live report on, the demo "intrusion" is visible.
             snap = snapshot(spec, t, rnd, boot, changed=tick >= 2)
             send_metrics(api, spec, tokens[spec["name"]], [snap], boot)
+            if spec["role"] in RECOVERY_OFFERS:
+                answer_recovery(api, spec, tokens[spec["name"]])
         if tick == 2:
             api.call("POST", "/agent/v1/security-events", {"events": brute_force(t)}, tokens["web-1"])
             print("demo security events sent (brute force on web-1, port 4444 on web-2, keys on web-1)")

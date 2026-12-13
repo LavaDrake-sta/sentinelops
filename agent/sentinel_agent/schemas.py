@@ -157,6 +157,32 @@ class Snapshot(BaseModel):
     )
 
 
+class RecoveryOffer(BaseModel):
+    """What this host's local allowlist permits (sent so the dashboard offers only these)."""
+
+    restart_service: list[str] = Field(default_factory=list)
+    health_check: list[str] = Field(default_factory=list)
+
+
+class RecoveryCommand(BaseModel):
+    id: str
+    action_type: str
+    target: str
+    expires_at: AwareDatetime
+
+
+class RecoveryClaim(BaseModel):
+    commands: list[RecoveryCommand]
+
+
+class RecoveryResult(BaseModel):
+    succeeded: bool
+    exit_code: int | None = None
+    output: str = Field(default="", max_length=8000)
+    started_at: AwareDatetime
+    finished_at: AwareDatetime
+
+
 class AgentInfo(BaseModel):
     agent_version: str
     hostname: str
@@ -164,6 +190,7 @@ class AgentInfo(BaseModel):
     platform_release: str
     boot_time: AwareDatetime
     machine_id: str | None = None
+    recovery: RecoveryOffer | None = None  # None: recovery is off on this host
 
 
 class MetricsBatch(BaseModel):

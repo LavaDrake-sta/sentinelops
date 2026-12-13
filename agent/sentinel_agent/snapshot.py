@@ -31,15 +31,16 @@ from sentinel_agent.collectors.services import (
 from sentinel_agent.collectors.top_processes import TopProcessCollector
 from sentinel_agent.config import CollectionConfig, SecurityConfig
 from sentinel_agent.identity import read_machine_id
-from sentinel_agent.schemas import AgentInfo, Snapshot
+from sentinel_agent.schemas import AgentInfo, RecoveryOffer, Snapshot
 from sentinel_agent.security.state import SecurityStateCollector
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-def build_agent_info(ps: ModuleType = psutil) -> AgentInfo:
+def build_agent_info(ps: ModuleType = psutil, recovery: RecoveryOffer | None = None) -> AgentInfo:
     return AgentInfo(
+        recovery=recovery,
         agent_version=__version__,
         hostname=socket.gethostname(),
         platform=platform.system(),

@@ -12,7 +12,7 @@ import { keys } from "../api/queries";
 export type LiveState = "connecting" | "live" | "offline";
 
 interface LiveEvent {
-  type: "server.metrics" | "server.logs" | "fleet.changed" | "alerts.changed" | "server.security" | "ping";
+  type: "server.metrics" | "server.logs" | "fleet.changed" | "alerts.changed" | "server.security" | "server.recovery" | "ping";
   server_id?: string;
 }
 
@@ -55,6 +55,8 @@ export function useLiveUpdates(): LiveState {
           void queryClient.invalidateQueries({ queryKey: keys.server(event.server_id), exact: true });
         } else if (event.type === "server.logs" && event.server_id) {
           void queryClient.invalidateQueries({ queryKey: ["server", event.server_id, "logs"] });
+        } else if (event.type === "server.recovery" && event.server_id) {
+          void queryClient.invalidateQueries({ queryKey: keys.recovery(event.server_id) });
         } else if (event.type === "server.security") {
           void queryClient.invalidateQueries({ queryKey: keys.security });
         } else if (event.type === "alerts.changed") {

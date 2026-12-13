@@ -20,7 +20,14 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from sentinel_agent import __version__
-from sentinel_agent.schemas import LogBatch, MetricsBatch, SecurityEventBatch
+from sentinel_agent.schemas import (
+    LogBatch,
+    MetricsBatch,
+    RecoveryClaim,
+    RecoveryCommand,
+    RecoveryResult,
+    SecurityEventBatch,
+)
 
 
 class TransportError(Exception):
@@ -55,6 +62,10 @@ class Sender(Protocol):
 
     def send_security_events(self, batch: SecurityEventBatch) -> None: ...
 
+    def claim_recovery(self) -> list[RecoveryCommand]: ...
+
+    def report_recovery(self, action_id: str, result: RecoveryResult) -> None: ...
+
 
 def parse_retry_after(value: str | None) -> float | None:
     """Retry-After is either delay-seconds or an HTTP date (RFC 9110)."""
@@ -81,6 +92,8 @@ def _error_detail(body: bytes) -> str:
 METRICS_PATH = "/api/agent/v1/metrics"
 LOGS_PATH = "/api/agent/v1/logs"
 SECURITY_PATH = "/api/agent/v1/security-events"
+RECOVERY_CLAIM_PATH = "/api/agent/v1/recovery/claim"
+RECOVERY_RESULT_PATH = "/api/agent/v1/recovery/{id}/result"
 
 
 class HttpSender:
@@ -109,10 +122,24 @@ class HttpSender:
     def send_security_events(self, batch: SecurityEventBatch) -> None:
         self._post(SECURITY_PATH, batch)
 
-    def _post(self, path: str, payload: BaseModel) -> None:
+    def claim_recovery(self) -> list[RecoveryCommand]:
+        body = self._post(RECOVERY_CLAIM_PATH, None)
+        return RecoveryClaim.model_validate_json(body).commands
+
+    def report_recovery(self, action_id: str, result: RecoveryResult) -> None:
+        try:
+            self._post(RECOVERY_RESULT_PATH.format(id=action_id), result)
+        except (EndpointError, AuthError) as exc:
+            # 404: no such action for this server; 409: never handed out. Re-sending the
+            # result cannot change that, so it is dropped like any rejected payload.
+            if exc.status in (404, 409):
+                raise RejectedError(str(exc), status=exc.status) from exc
+            raise
+
+    def _post(self, path: str, payload: BaseModel | None) -> bytes:
         request = urllib.request.Request(  # noqa: S310 - scheme validated in config (https/http only)
             self._api_url + path,
-            data=payload.model_dump_json().encode("utf-8"),
+            data=payload.model_dump_json().encode("utf-8") if payload is not None else b"",
             method="POST",
             headers={
                 "Authorization": f"Bearer {self._token}",
@@ -125,7 +152,8 @@ class HttpSender:
             with urllib.request.urlopen(  # noqa: S310
                 request, timeout=self._timeout, context=self._ssl
             ) as response:
-                response.read()
+                body: bytes = response.read()
+                return body
         except urllib.error.HTTPError as exc:
             status = exc.code
             detail = f"HTTP {status} {_error_detail(exc.read())}"

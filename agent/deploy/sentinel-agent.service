@@ -41,8 +41,9 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # module hash /etc/shadow, sudoers and root's authorized_keys without running as root.
 AmbientCapabilities=CAP_DAC_READ_SEARCH
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH
-# Phase 9 (recovery actions) will need one narrowly scoped privileged helper;
-# NoNewPrivileges and CapabilityBoundingSet will be revisited there, not loosened here.
+# Recovery actions (docs/adr/0008) need no privilege here: `systemctl restart` goes to
+# systemd over D-Bus (AF_UNIX above), and a polkit rule written by the installer allows
+# exactly that verb on exactly the listed units for this user.
 
 [Install]
 WantedBy=multi-user.target

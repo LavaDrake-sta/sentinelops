@@ -55,12 +55,7 @@ class CollectionConfig(BaseModel):
     @field_validator("services")
     @classmethod
     def _validate_units(cls, units: list[str]) -> list[str]:
-        normalized = []
-        for unit in units:
-            if not _UNIT_NAME.fullmatch(unit):
-                raise ValueError(f"invalid systemd unit name: {unit!r}")
-            normalized.append(unit if unit.endswith(_UNIT_SUFFIXES) else f"{unit}.service")
-        return normalized
+        return normalize_units(units)
 
 
 class LogsConfig(BaseModel):
@@ -73,6 +68,33 @@ class LogsConfig(BaseModel):
     agent: bool = Field(default=True, description="Ship the agent's own warnings and errors")
     buffer_max_entries: int = Field(default=5000, ge=1, le=100_000)
     max_entries_per_request: int = Field(default=500, ge=1, le=1000)
+
+
+def normalize_units(units: list[str]) -> list[str]:
+    normalized = []
+    for unit in units:
+        if not _UNIT_NAME.fullmatch(unit):
+            raise ValueError(f"invalid systemd unit name: {unit!r}")
+        normalized.append(unit if unit.endswith(_UNIT_SUFFIXES) else f"{unit}.service")
+    return normalized
+
+
+class RecoveryConfig(BaseModel):
+    """Controlled recovery (docs/adr/0008). Off unless turned on here, on the host itself:
+    this list is the last word, whatever the dashboard asks for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    restart_services: list[str] = Field(
+        default_factory=list, description="systemd units the dashboard may restart"
+    )
+    timeout_seconds: float = Field(default=60, gt=0, le=600)
+
+    @field_validator("restart_services")
+    @classmethod
+    def _validate_units(cls, units: list[str]) -> list[str]:
+        return normalize_units(units)
 
 
 class SecurityConfig(BaseModel):
@@ -112,6 +134,7 @@ class AgentConfig(BaseModel):
     collection: CollectionConfig = Field(default_factory=CollectionConfig)
     logs: LogsConfig = Field(default_factory=LogsConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
+    recovery: RecoveryConfig = Field(default_factory=RecoveryConfig)
 
     # Defaults: /var/lib/sentinelops and /run/sentinelops when run by systemd.
     state_dir: Path | None = None
@@ -158,6 +181,8 @@ _ENV_FIELDS: dict[str, tuple[tuple[str, ...], bool]] = {
     "LOG_FILES": (("logs", "files"), True),
     "JOURNALD": (("logs", "journald"), False),
     "STATE_DIR": (("state_dir",), False),
+    "RECOVERY_ENABLED": (("recovery", "enabled"), False),
+    "RESTART_SERVICES": (("recovery", "restart_services"), True),
 }
 
 

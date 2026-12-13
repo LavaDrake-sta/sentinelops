@@ -161,6 +161,8 @@ async def ingest_metrics(
             platform=info.platform,
             platform_release=info.platform_release,
             boot_time=info.boot_time,
+            # The agent's local recovery allowlist can change whenever it restarts.
+            recovery_capabilities=info.recovery.model_dump() if info.recovery else None,
             last_seen_at=now,
             last_ip=ip,
         )

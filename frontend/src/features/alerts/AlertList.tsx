@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { apiPost } from "../../api/client";
@@ -28,10 +29,13 @@ export function AlertList({
   alerts,
   showServer = true,
   empty,
+  extra,
 }: {
   alerts: Alert[];
   showServer?: boolean;
   empty: string;
+  /** Something more to offer next to an alert, e.g. a recovery action. */
+  extra?: (alert: Alert) => ReactNode;
 }) {
   const { can } = useAuth();
   const acknowledge = useAlertAction("acknowledge");
@@ -72,6 +76,7 @@ export function AlertList({
                 )}
               </p>
             </div>
+            {!resolved && extra?.(alert)}
             {!resolved && can("operator") && (
               <div className="flex gap-2">
                 {alert.status === "open" && (
