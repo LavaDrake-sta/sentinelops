@@ -131,9 +131,9 @@ def test_collector_follows_its_own_cursor(tmp_path: Path) -> None:
 def test_watched_files_report_ok_missing_and_glob_matches(tmp_path: Path) -> None:
     keys = tmp_path / "home" / "adi" / ".ssh"
     keys.mkdir(parents=True)
-    (keys / "authorized_keys").write_text("ssh-ed25519 AAAA adi\n")
+    (keys / "authorized_keys").write_bytes(b"ssh-ed25519 AAAA adi\n")
     passwd = tmp_path / "passwd"
-    passwd.write_text("root:x:0:0::/root:/bin/bash\n")
+    passwd.write_bytes(b"root:x:0:0::/root:/bin/bash\n")  # bytes: no CRLF on Windows
 
     files = watched_files(
         [
