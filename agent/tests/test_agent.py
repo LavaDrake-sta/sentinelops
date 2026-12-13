@@ -321,4 +321,6 @@ def test_the_agent_reports_what_it_watches() -> None:
     assert scope.services == ["nginx.service", "cron.service"]
     assert scope.processes == ["nginx"]
     assert scope.interval_seconds == config.interval_seconds
-    assert scope.security and "/etc/shadow" in scope.watched_files
+    assert scope.security
+    # The defaults depend on the platform (none on Windows): what is reported is the config.
+    assert scope.watched_files == config.security.watched_files
