@@ -144,7 +144,8 @@ A security module inside the existing agent (0.4.0; one agent per server; can be
 ## ✅ Phase 10 — Testing, CI/CD, documentation
 - [x] Multi-server demo: `scripts/seed_demo.py` runs a fleet of five servers through the real
       agent API (a Compose profile was not needed); `start-sentinelops.bat` for Windows
-- [x] Coverage in CI, summarised on every run: backend 91%, agent 85% (line + branch)
+- [x] Coverage in CI, summarised on every run: backend 91%, agent 85% (line + branch),
+      dashboard 70% (lines)
 - [x] Screenshots of every main screen and six demo scenarios ([docs/demo.md](docs/demo.md))
 - [x] API documentation: generated reference at `/api/docs` plus [docs/api.md](docs/api.md)
 - [x] Final README and CV bullet points ([docs/cv.md](docs/cv.md))

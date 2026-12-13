@@ -153,8 +153,8 @@ See [infra/aws/README.md](infra/aws/README.md), which includes the nginx restart
 | | |
 |---|---|
 | Backend | 149 tests, most against a real PostgreSQL; 91% line and branch coverage |
-| Agent | 123 tests on Ubuntu and Windows; 85% coverage |
-| Dashboard | 60 component tests |
+| Agent | 124 tests on Ubuntu and Windows; 85% line and branch coverage |
+| Dashboard | 60 component tests; 70% line coverage |
 | Every PR | ruff, mypy (strict), TypeScript, migrations applied, `alembic check`, downgrade/upgrade round trip, Terraform validate, shellcheck, Docker build and a full-stack smoke test |
 
 Each CI run writes its coverage to the run summary.
