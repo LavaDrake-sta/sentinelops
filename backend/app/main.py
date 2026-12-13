@@ -50,6 +50,40 @@ async def _bootstrap_admin(
         logger.exception("bootstrap_admin_failed")
 
 
+API_DESCRIPTION = """
+Server monitoring and controlled recovery. Two kinds of caller:
+
+* **People** (the dashboard) under `/api/v1`: sign in with `POST /api/v1/auth/login`; the
+  session is an HttpOnly cookie. Every change must also send `X-Requested-With: SentinelOps`.
+  Roles: viewer reads, operator also acts on alerts, incidents and recovery, admin manages.
+* **Agents** under `/api/agent/v1`: `Authorization: Bearer sk_agent_...`.
+
+Live updates: WebSocket `/api/v1/live` (same cookie). Errors always look like
+`{"error": {"code": "...", "message": "..."}}`. Overview: docs/api.md in the repository.
+"""
+
+API_TAGS = [
+    {"name": "auth", "description": "Sign-in, users and roles, and the audit trail."},
+    {"name": "servers", "description": "Servers and server groups (applications)."},
+    {
+        "name": "agents",
+        "description": "Agent tokens, self-enrollment, and the Agents view: "
+        "how each agent reports and what it found.",
+    },
+    {"name": "telemetry", "description": "Latest state, time series and logs."},
+    {"name": "alerts", "description": "Alerts and alert rules."},
+    {
+        "name": "incidents",
+        "description": "What was pinned when an alert opened; reviewed by a person.",
+    },
+    {"name": "security", "description": "Sessions, failed logins, listening ports, changed files."},
+    {"name": "recovery", "description": "Allowlisted actions such as restarting a service."},
+    {"name": "agent", "description": "Called by agents only (bearer token)."},
+    {"name": "install", "description": "The one-line agent installer."},
+    {"name": "system", "description": "Liveness and readiness probes."},
+]
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -74,6 +108,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=f"{settings.app_name} API",
+        description=API_DESCRIPTION,
+        openapi_tags=API_TAGS,
         version=__version__,
         lifespan=lifespan,
         docs_url="/api/docs",
