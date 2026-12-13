@@ -135,12 +135,24 @@ A security module inside the existing agent (0.4.0; one agent per server; can be
 - [ ] Demo on AWS: stop nginx on a web server → alert → restart from the dashboard → audit entry
       (the web servers install with `--allow-restart nginx`)
 
-## ⬜ Phase 10 — Testing, Docker, CI/CD, documentation
-- [ ] Multi-server demo: Compose profile with several simulated agents
-- [ ] Coverage report
-- [ ] Screenshots and demo scenarios
-- [ ] API documentation
-- [ ] Final README polish and CV bullet points
+## ✅ Agents page (between phases 9 and 10)
+- [x] Agent 0.6.0 reports what it watches and its delivery state (waiting, lost)
+- [x] `/agents`: only what needs a person by default, worst first; reports received against
+      the agent's own interval; views, search, paging; a handful of grouped queries
+- [x] One page per agent: what it found, what it watches item by item, the agent itself
 
-## ⬜ Phase 11 — Cloud deployment (optional)
-- [ ] Deploy to Azure or AWS
+## ✅ Phase 10 — Testing, CI/CD, documentation
+- [x] Multi-server demo: `scripts/seed_demo.py` runs a fleet of five servers through the real
+      agent API (a Compose profile was not needed); `start-sentinelops.bat` for Windows
+- [x] Coverage in CI, summarised on every run: backend 91%, agent 85% (line + branch),
+      dashboard 70% (lines)
+- [x] Screenshots of every main screen and six demo scenarios ([docs/demo.md](docs/demo.md))
+- [x] API documentation: generated reference at `/api/docs` plus [docs/api.md](docs/api.md)
+- [x] Final README and CV bullet points ([docs/cv.md](docs/cv.md))
+
+## 🟡 Phase 11 — Deployment on AWS
+- [x] Terraform for `il-central-1`: control plane (HTTPS via Caddy), two web servers that
+      enroll themselves, Session Manager instead of SSH, IMDSv2, budget alert; validated in CI
+- [ ] `terraform apply` on a real account (run by the owner, with their own credentials)
+- [ ] Recovery demo on a real host: stop nginx → alert → restart from the dashboard
+- [ ] Screenshots from the live deployment, then `terraform destroy`

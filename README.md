@@ -1,200 +1,184 @@
 # SentinelOps
 
-**Server monitoring and controlled recovery platform.**
+**Server monitoring, security signals and controlled recovery, in one small platform.**
 
-Lightweight agents on Linux servers stream infrastructure metrics to a central API. The
-platform stores history, detects problems and raises alerts. Authorized operators can then
-fix common failures — such as a crashed service — from the dashboard, through a locked-down,
-audited command channel instead of an SSH session.
+An agent on each server pushes metrics, logs and security signals to a central FastAPI
+service. The platform keeps history and raises alerts. Each alert pins an incident: a copy
+of what the server looked like at that moment, kept until a person reviews it. Operators
+can fix the common failure, a service that died, from the dashboard. They do it through
+an allowlisted, audited channel, not an SSH session.
 
-> **Status:** Phase 5 of 11: agents ship metrics and logs end to end; AWS deployment next. See [ROADMAP.md](ROADMAP.md).
+![Fleet](docs/screenshots/02-fleet.png)
 
----
+| Agents: only what needs a person | An incident, pinned until reviewed |
+|---|---|
+| ![Agents](docs/screenshots/08-agents.png) | ![Incident](docs/screenshots/07-incident.png) |
+| **Restart a failed service, confirmed and audited** | **Security: who logged in, brute force, new ports** |
+| ![Recovery](docs/screenshots/10-recovery-confirm.png) | ![Security](docs/screenshots/05-server-security.png) |
 
-## Why
-
-Small teams usually end up with one of two setups: a heavyweight monitoring stack they
-don't fully understand, or a few shell scripts and a lot of SSH. SentinelOps sits in between.
-It's one deployable platform that answers three questions:
-
-1. **What is happening on my servers right now?** Live and historical CPU, memory, disk,
-   network, uptime, processes and systemd services.
-2. **Is something wrong?** Configurable alert rules with severities, deduplication, cooldowns
-   and a full lifecycle (open → acknowledged → resolved).
-3. **Can I fix it safely?** Pre-approved recovery actions (restart a service, restart a
-   container, run a health check) with role-based access, explicit confirmation and an audit
-   trail. There is no arbitrary shell access, ever.
+More screens in [docs/screenshots](docs/screenshots). Try it yourself: [docs/demo.md](docs/demo.md)
+has six short scenarios.
 
 ## What it does
 
-### Monitoring
-- An agent on each server collects metrics every 15 s with `psutil`. It's built to run with
-  minimal overhead (target: < 1% CPU, < 50 MB RAM).
-- Metrics are pushed over HTTPS with a per-agent token. If the network or the API is down, the
-  agent buffers locally (bounded) and retries with exponential backoff.
-- Collected metrics:
-  - CPU: total and per core, plus load average
-  - Memory and swap
-  - Disk usage per mount point
-  - Network throughput per interface
-  - Uptime
-  - Selected processes
-  - Selected systemd units
+**Monitoring**
+- An agent per server collects CPU, memory, disk, network, uptime, chosen processes and
+  systemd units, and the heaviest processes, every 15 s. It also ships warnings and errors
+  from journald and application log files.
+- Push only, over HTTPS with a per-agent token, so monitored servers open no ports. If the
+  API is down, the agent buffers (bounded) and backs off. Each batch says what is still
+  waiting and what was lost.
+- Servers in groups, for example an application on three web servers, with a minimum
+  that must be up.
 
-### Alerting
-- Example rules:
-  - *CPU > 90% for 5 minutes*
-  - *memory > 85%*
-  - *disk > 90%*
-  - *heartbeat missing*
-  - *critical service stopped*
-- **Warning** and **critical** severities, with thresholds you can configure per server or globally.
-- **Deduplication:** one open alert per rule, server and resource, enforced by a unique index
-  in the database.
-- **Cooldowns:** prevent flapping alerts.
-- **Recovery notifications:** sent when the condition clears.
+**Alerts and incidents**
+- Threshold rules with a duration ("CPU > 90% for 5 min"), service down, process down,
+  agent silent, error-log rate, and group below its minimum.
+- Anomaly detection: a robust z-score (median and MAD) against the server's own last 24 h.
+- One open alert per problem (enforced by a unique index), cooldowns, and automatic
+  resolve. An optional webhook sends to Slack or Discord.
+- Each alert **pins an incident**: load per component, heaviest processes, disks,
+  services, sessions and the log lines around it. A database trigger refuses to delete it
+  until someone reviews it.
 
-### Controlled recovery
-- Only actions from an **allowlist** can run. Every action is:
-  - **Disabled by default** for each server
-  - Checked against the user's **role**
-  - **Confirmed** by the user before it runs
-  - **Re-validated by the agent** against its own local, root-owned allowlist
-  - Executed with **least privilege**: a fixed argv, no shell, and `sudo` limited to exact commands
-  - Recorded in the **audit log**
+**Host security**
+- Who is logged in and from where, failed logins and brute force, sudo use, new listening
+  ports compared with a baseline, and changes to `authorized_keys`, `shadow`, `sudoers` and
+  `sshd_config`. Files are compared by hash only.
 
-### Dashboard
-- **Overview:** total, healthy, warning and critical servers, plus active alerts.
-- **Server details:** charts, disks, network, services and history.
-- **Alert management:** acknowledge, resolve, edit thresholds.
-- **Administration:** register servers, manage agents, user roles, recovery history.
-- Live updates arrive over WebSocket.
+**Controlled recovery**
+- Restart an allowlisted systemd unit from the dashboard, or straight from its "service
+  is down" alert. Four checks must agree:
+  1. the platform supports the action, for this role
+  2. the server allows it
+  3. the agent's local list allows it
+  4. the agent checks again before running it
+- Each action is handed out once (`FOR UPDATE SKIP LOCKED`) and runs at most once.
+- No shell, no sudo: a polkit rule allows exactly `restart` on exactly those units
+  ([ADR-0008](docs/adr/0008-recovery-at-most-once-polkit.md)).
+
+**Following a fleet**
+- The **Agents** page shows only the agents that need a person, worst first. For each:
+  - reports received against what its interval promises
+  - data lost
+  - alerts, security events and incidents waiting
+  - an outdated version
+
+  One page per agent shows everything it watches, item by item.
+
+**Access**
+- Sign-in with Argon2id, server-side sessions in an HttpOnly cookie
+  ([ADR-0007](docs/adr/0007-sessions-not-jwt.md)), and CSRF protection.
+- Roles viewer < operator < admin, checked by the API on every request.
+- An append-only audit trail of every change: who, what and from where.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph S["Linux servers"]
-    A1["Agent"]
+  subgraph S["Monitored servers"]
+    A1["Agent<br/>(unprivileged)"]
     A2["Agent"]
   end
-  subgraph P["SentinelOps platform"]
-    API["FastAPI<br/>ingestion · alert engine<br/>recovery · WebSocket hub"]
-    DB[("PostgreSQL")]
-    UI["React dashboard<br/>(nginx)"]
+  subgraph P["SentinelOps"]
+    C["Caddy / nginx<br/>TLS, /api proxy"]
+    API["FastAPI<br/>ingestion · alert engine · incidents<br/>security · recovery · WebSocket hub"]
+    J["Background jobs<br/>(advisory locks)"]
+    DB[("PostgreSQL 16")]
   end
-  A1 -- "push metrics (HTTPS)" --> API
-  A2 -- "poll commands" --> API
+  UI["Dashboard<br/>React + TypeScript"]
+  A1 -- "metrics, logs, security (push)" --> C
+  A2 -- "claim recovery work (poll)" --> C
+  UI <-- "REST + WebSocket" --> C
+  C --> API
   API --> DB
-  UI <-- "REST + WebSocket" --> API
+  J --> DB
 ```
 
-- **Modular monolith.** One FastAPI service, layered as `api → services → repositories → models`.
-  It has no microservices, because nothing at this scale needs them ([ADR-0001](docs/adr/0001-modular-monolith.md)).
-- **Push model.** Agents push their data, so monitored servers open no inbound ports
-  ([ADR-0002](docs/adr/0002-push-based-metrics.md)).
-- **Command channel by polling.** Every connection is outbound from the agent
-  ([ADR-0003](docs/adr/0003-command-channel-polling.md)).
+- **A modular monolith:** one FastAPI service, layered `api → services → models`
+  ([ADR-0001](docs/adr/0001-modular-monolith.md)).
+- **Everything starts from the agent:** metrics are pushed and recovery work is polled
+  ([ADR-0002](docs/adr/0002-push-based-metrics.md),
+  [ADR-0003](docs/adr/0003-command-channel-polling.md)).
+- **The database enforces the rules that matter:** partial unique indexes, triggers,
+  `SKIP LOCKED` and advisory locks ([docs/database.md](docs/database.md)).
 
-More detail: [docs/architecture.md](docs/architecture.md) · Database and ERD: [docs/database.md](docs/database.md)
+Further reading:
+- [docs/architecture.md](docs/architecture.md)
+- [docs/api.md](docs/api.md)
+- [docs/security.md](docs/security.md) (threat model)
+- [docs/adr](docs/adr) (decisions)
 
 ## Tech stack
 
-| Layer | Tech |
+| | |
 |---|---|
-| Agent | Python 3.12, psutil, httpx |
-| Backend | FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2 |
+| Agent | Python 3.12, psutil, Pydantic, standard-library HTTP. Runs on Linux (full) and Windows (metrics). |
+| Backend | FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2, argon2-cffi |
 | Database | PostgreSQL 16 |
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS v4, TanStack Query, Recharts |
-| Ops | Docker Compose, GitHub Actions, nginx |
-| Testing | pytest, HTTPX, Vitest, React Testing Library |
+| Dashboard | React 18, TypeScript, Vite, Tailwind CSS v4, TanStack Query, Recharts |
+| Ops | Docker Compose, GitHub Actions, Terraform (AWS), Caddy, nginx |
+| Tests | pytest (against real PostgreSQL), Vitest, React Testing Library |
 
-## Quick start (Docker)
+## Run it
 
-Requires Docker Desktop on Windows or macOS, or Docker Engine on Linux.
+**Windows, one click:** with Docker Desktop running, double-click `start-sentinelops.bat`.
+It pulls the latest code and starts the stack. On first run it creates an admin with a
+generated password and prints it. It also adds a demo fleet and monitors your own computer.
+
+**Any OS:**
 
 ```bash
-cp .env.example .env          # PowerShell: Copy-Item .env.example .env
-# edit .env and set POSTGRES_PASSWORD
-docker compose up --build
+cp .env.example .env          # set POSTGRES_PASSWORD and BOOTSTRAP_ADMIN_PASSWORD
+docker compose up -d --build
+python scripts/seed_demo.py --password <BOOTSTRAP_ADMIN_PASSWORD>   # optional demo fleet
 ```
 
-| URL | What |
+Then open http://127.0.0.1:8080 and sign in as `BOOTSTRAP_ADMIN_EMAIL`. The API reference
+is at http://127.0.0.1:8080/api/docs.
+
+**On real servers (AWS):** [infra/aws](infra/aws) is Terraform for `il-central-1`:
+- a control plane with HTTPS (Caddy and Let's Encrypt)
+- two web servers that enroll themselves
+- no SSH (Session Manager instead), IMDSv2 required, and a budget alert
+
+See [infra/aws/README.md](infra/aws/README.md), which includes the nginx restart demo.
+
+**Install an agent** on any Linux server:
+`curl -fsSL https://<api>/api/install.sh | sudo bash -s -- --api-url https://<api> --join-token sk_join_...`
+([agent/README.md](agent/README.md)).
+
+## Quality
+
+| | |
 |---|---|
-| http://localhost:8080 | Dashboard |
-| http://localhost:8000/api/docs | OpenAPI docs |
-| http://localhost:8000/api/health | Liveness |
-| http://localhost:8000/api/ready | Readiness (checks DB) |
+| Backend | 149 tests, most against a real PostgreSQL; 91% line and branch coverage |
+| Agent | 124 tests on Ubuntu and Windows; 85% line and branch coverage |
+| Dashboard | 60 component tests; 70% line coverage |
+| Every PR | ruff, mypy (strict), TypeScript, migrations applied, `alembic check`, downgrade/upgrade round trip, Terraform validate, shellcheck, Docker build and a full-stack smoke test |
 
-## Deploy to AWS
+Each CI run writes its coverage to the run summary.
 
-[`infra/aws`](infra/aws) contains Terraform for a real deployment in `il-central-1`: a control
-plane (HTTPS via Caddy and Let's Encrypt) and two monitored web servers that self-enroll
-with a join token from Parameter Store. There is no SSH (SSM Session Manager), IMDSv2 is
-required, and a budget alert is included. See [infra/aws/README.md](infra/aws/README.md).
-
-## Local development
-
-```bash
-docker compose up -d db              # only PostgreSQL in Docker
-```
-
-**Backend**
-
-```powershell
-cd backend
-py -3.12 -m venv .venv
-.venv\Scripts\python.exe -m pip install -e ".[dev]"
-Copy-Item .env.example .env          # use the same password as the root .env
-.venv\Scripts\python.exe -m alembic upgrade head
-.venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --reload
-```
-
-**Frontend**
-
-```powershell
-cd frontend
-npm install
-npm run dev                          # http://localhost:5173, proxies /api to :8000
-```
-
-On Windows, if PowerShell blocks `npm`, use `npm.cmd` instead.
-
-## Tests and checks
-
-```bash
-# backend
-cd backend
-python -m ruff check . && python -m ruff format --check . && python -m mypy
-python -m pytest                       # unit tests
-
-# integration tests (needs `docker compose up -d db`)
-RUN_INTEGRATION_TESTS=1 DATABASE_URL=postgresql+asyncpg://sentinel:<password>@localhost:5432/sentinelops python -m pytest
-
-# frontend
-cd frontend
-npm run typecheck && npm test
-```
-
-CI runs all of the above against a real PostgreSQL service. It then builds both images and
-smoke-tests the full stack.
-
-## Repository layout
+## Repository
 
 ```
-agent/       Monitoring agent (Phase 3)
-backend/     FastAPI app: api/ core/ db/ models/ schemas/, Alembic migrations, tests
-frontend/    React SPA and the nginx config for the production image
-infra/aws/   Terraform: VPC, EC2, IAM, Parameter Store, budget
-docs/        Architecture overview, database ERD and ADRs
+agent/        The monitoring agent, its systemd unit and installer docs
+backend/      FastAPI app (api, services, models, alerts, auth), Alembic migrations, tests
+frontend/     React dashboard and the nginx config for its image
+infra/aws/    Terraform: VPC, EC2, IAM, Parameter Store, budget
+scripts/      Demo fleet and "monitor this computer"
+docs/         Architecture, API, database, security, ADRs, demo, screenshots
 ```
 
-## Production vs. portfolio scope
+## Scope: portfolio vs. production
 
-| Here | In a real production deployment |
+| Here | In production I would add |
 |---|---|
-| TLS terminated by a reverse proxy | mTLS between agents and API |
-| PostgreSQL with a retention job | TimescaleDB or partitioning, continuous downsampling |
-| In-process WebSocket hub | Redis pub/sub for multiple API replicas |
-| Migrations run at container start | A separate migration job before rollout |
-| Secrets in `.env` | A vault (Azure Key Vault, AWS Secrets Manager, HashiCorp Vault) |
+| PostgreSQL in a container | Amazon RDS: automated backups, point-in-time restore, Multi-AZ |
+| One API instance, short pause on deploy | Two or more behind a load balancer, rolling deploys on `/api/ready` |
+| Metrics in plain tables with retention | TimescaleDB: compression, time partitions, continuous aggregates |
+| In-process WebSocket hub | Redis pub/sub so several API instances share live events |
+| Agent token over TLS | mTLS between agents and the API |
+| Passwords and sessions | Two-factor sign-in for admins, SSO |
+
+The roadmap, phase by phase: [ROADMAP.md](ROADMAP.md).
