@@ -22,6 +22,7 @@ from sentinel_agent.enroll import main as enroll_main
 from sentinel_agent.logging_setup import configure_logging
 from sentinel_agent.logs.agent_handler import AgentLogHandler
 from sentinel_agent.logs.collector import LogCollector
+from sentinel_agent.recovery import RecoveryExecutor
 from sentinel_agent.runtime import (
     AlreadyRunningError,
     InstanceLock,
@@ -95,7 +96,8 @@ def run_service(config: AgentConfig) -> int:
         else None
     )
 
-    info = build_agent_info()
+    recovery = RecoveryExecutor(config.recovery, config.collection.services)
+    info = build_agent_info(recovery=recovery.offers())
     if info.machine_id is None:
         logger.warning("machine_id_unavailable")
     agent = Agent(
@@ -117,6 +119,7 @@ def run_service(config: AgentConfig) -> int:
         max_logs_per_request=config.logs.max_entries_per_request,
         collect_security_events=auth_events.collect if auth_events else None,
         security_buffer=BoundedBuffer(config.security.buffer_max_events) if auth_events else None,
+        recovery=recovery,
     )
 
     def _handle_signal(signum: int, _frame: FrameType | None) -> None:
@@ -135,6 +138,9 @@ def run_service(config: AgentConfig) -> int:
             "processes": config.collection.processes,
             "services": config.collection.services,
             "log_files": [str(f) for f in config.logs.files],
+            "recovery_restart_services": config.recovery.restart_services
+            if recovery.available
+            else [],
             "machine_id": info.machine_id,
         },
     )

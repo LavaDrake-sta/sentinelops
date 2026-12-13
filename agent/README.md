@@ -48,6 +48,23 @@ A *join token* can be shared, for example baked into a cloud-init script for an
 auto-scaling group. Each machine trades it for its own permanent token. The token file
 is created with mode `0600`.
 
+## Recovery actions (off by default)
+
+The dashboard can ask the agent to restart a service, but only what this host allows:
+
+```bash
+curl -fsSL https://<api>/api/install.sh | sudo bash -s -- --api-url https://<api> \
+  --join-token sk_join_... --services nginx --allow-restart nginx
+```
+
+- The agent stays unprivileged. `--allow-restart` writes a polkit rule that lets the
+  `sentinel-agent` user run `systemctl restart` on exactly those units, and nothing else
+  (no `stop`, `disable` or `mask`, no other unit). Re-running without the flag removes it.
+- The agent reports its list with every batch, so the dashboard only offers what it
+  allows, and checks the list again before it runs anything.
+- Each action is taken once and runs at most once; the result (exit code, output, the
+  unit's state afterwards) goes back to the dashboard and the audit log.
+
 ## Design choices
 
 - **Minimal dependencies:** `psutil`, `pydantic`, `PyYAML`. HTTP uses the standard library

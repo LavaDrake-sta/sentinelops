@@ -12,11 +12,13 @@ from typing import Any
 
 from sentinel_agent.backoff import Backoff
 from sentinel_agent.buffer import BoundedBuffer
+from sentinel_agent.recovery import RecoveryExecutor
 from sentinel_agent.schemas import (
     AgentInfo,
     LogBatch,
     LogEntry,
     MetricsBatch,
+    RecoveryResult,
     SecurityEvent,
     SecurityEventBatch,
     Snapshot,
@@ -33,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 AUTH_RETRY_FLOOR_SECONDS = 60.0
 MAX_REQUESTS_PER_FLUSH = 25  # bound the work per tick so collection never stalls
+RECOVERY_PAUSE_SECONDS = 60.0  # after the API refused or failed a claim
+MAX_PENDING_RESULTS = 20
 
 
 class Agent:
@@ -51,6 +55,7 @@ class Agent:
         max_logs_per_request: int = 500,
         collect_security_events: Callable[[], list[SecurityEvent]] | None = None,
         security_buffer: BoundedBuffer[SecurityEvent] | None = None,
+        recovery: RecoveryExecutor | None = None,
         clock: Callable[[], float] = time.monotonic,
         stop_event: threading.Event | None = None,
     ) -> None:
@@ -70,6 +75,11 @@ class Agent:
         self.stop_event = stop_event or threading.Event()
         self.retry_at = 0.0
         self._reported_drops = 0
+        self._recovery = recovery if recovery is not None and recovery.available else None
+        self._recovery_retry_at = 0.0
+        # Results the API has not acknowledged yet. Re-sent, never re-run: running an
+        # action twice is worse than reporting it late.
+        self.pending_results: list[tuple[str, RecoveryResult]] = []
 
     def run(self) -> None:
         logger.info("agent_started", extra={"interval_s": self._interval})
@@ -101,6 +111,7 @@ class Agent:
             )
             self._reported_drops = self.buffer.dropped
         self.flush()
+        self.recover()
 
     def flush(self) -> None:
         """Metrics first (the dashboard's live view depends on them), then logs, then
@@ -127,6 +138,52 @@ class Agent:
                 lambda chunk: self._sender.send_security_events(SecurityEventBatch(events=chunk)),
                 "security_events",
             )
+
+    def recover(self) -> None:
+        """Report pending results, then take at most one action and run it."""
+        if self._recovery is None:
+            return
+        now = self._clock()
+        if now < self.retry_at or now < self._recovery_retry_at:
+            return
+        try:
+            while self.pending_results:
+                action_id, result = self.pending_results[0]
+                try:
+                    self._sender.report_recovery(action_id, result)
+                except RejectedError as exc:
+                    logger.error(
+                        "recovery_result_rejected", extra={"id": action_id, "detail": str(exc)}
+                    )
+                self.pending_results.pop(0)
+            commands = self._sender.claim_recovery()
+        except (TransientError, AuthError, EndpointError) as exc:
+            self._pause_recovery(exc)
+            return
+        for command in commands:
+            logger.info(
+                "recovery_action_received",
+                extra={"id": command.id, "action": command.action_type, "target": command.target},
+            )
+            result = self._recovery.execute(command)
+            try:
+                self._sender.report_recovery(command.id, result)
+            except (TransientError, AuthError, EndpointError) as exc:
+                self.pending_results.append((command.id, result))
+                del self.pending_results[:-MAX_PENDING_RESULTS]
+                self._pause_recovery(exc)
+                return
+            except RejectedError as exc:
+                logger.error(
+                    "recovery_result_rejected", extra={"id": command.id, "detail": str(exc)}
+                )
+
+    def _pause_recovery(self, exc: Exception) -> None:
+        self._recovery_retry_at = self._clock() + RECOVERY_PAUSE_SECONDS
+        logger.warning(
+            "recovery_paused",
+            extra={"error": str(exc), "retry_in_s": RECOVERY_PAUSE_SECONDS},
+        )
 
     def _drain(
         self,

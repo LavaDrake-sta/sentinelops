@@ -9,7 +9,15 @@ import pytest
 from sentinel_agent.agent import AUTH_RETRY_FLOOR_SECONDS, Agent
 from sentinel_agent.backoff import Backoff
 from sentinel_agent.buffer import BoundedBuffer, SnapshotBuffer
-from sentinel_agent.schemas import LogBatch, LogEntry, MetricsBatch, SecurityEventBatch, Snapshot
+from sentinel_agent.schemas import (
+    LogBatch,
+    LogEntry,
+    MetricsBatch,
+    RecoveryCommand,
+    RecoveryResult,
+    SecurityEventBatch,
+    Snapshot,
+)
 from sentinel_agent.transport import AuthError, EndpointError, RejectedError, TransientError
 from tests.fakes import FakeClock, make_agent_info, make_snapshot
 
@@ -40,6 +48,12 @@ class ScriptedSender:
         if outcome is not None:
             raise outcome
         self.security.append(batch)
+
+    def claim_recovery(self) -> list[RecoveryCommand]:
+        return []
+
+    def report_recovery(self, action_id: str, result: RecoveryResult) -> None:
+        pass
 
 
 def snapshots() -> Iterator[Snapshot]:
