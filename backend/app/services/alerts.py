@@ -83,7 +83,9 @@ async def _get_alert(session: AsyncSession, alert_id: uuid.UUID) -> Alert:
     return alert
 
 
-async def acknowledge(session: AsyncSession, alert_id: uuid.UUID) -> Alert:
+async def acknowledge(
+    session: AsyncSession, alert_id: uuid.UUID, user_id: uuid.UUID | None = None
+) -> Alert:
     """ "Someone is looking at it": it stays active (and keeps the server's status) but
     stops looking unattended."""
     alert = await _get_alert(session, alert_id)
@@ -92,17 +94,21 @@ async def acknowledge(session: AsyncSession, alert_id: uuid.UUID) -> Alert:
     if alert.status is AlertStatus.OPEN:
         alert.status = AlertStatus.ACKNOWLEDGED
         alert.acknowledged_at = datetime.now(UTC)
+        alert.acknowledged_by_id = user_id
         await session.commit()
     return alert
 
 
-async def resolve(session: AsyncSession, alert_id: uuid.UUID) -> Alert:
+async def resolve(
+    session: AsyncSession, alert_id: uuid.UUID, user_id: uuid.UUID | None = None
+) -> Alert:
     """Manual resolve. If the condition still holds, the engine opens a new alert after
     the rule's cooldown - resolving does not silence a real problem for good."""
     alert = await _get_alert(session, alert_id)
     if alert.status is not AlertStatus.RESOLVED:
         alert.status = AlertStatus.RESOLVED
         alert.resolved_at = datetime.now(UTC)
+        alert.resolved_by_id = user_id
         await session.commit()
     return alert
 
@@ -127,12 +133,14 @@ async def list_rules(session: AsyncSession) -> list[AlertRuleRead]:
     ]
 
 
-async def create_rule(session: AsyncSession, body: AlertRuleCreate) -> AlertRule:
+async def create_rule(
+    session: AsyncSession, body: AlertRuleCreate, user_id: uuid.UUID | None = None
+) -> AlertRule:
     if body.server_id and await session.get(Server, body.server_id) is None:
         raise NotFoundError("Server not found")
     if body.group_id and await session.get(ServerGroup, body.group_id) is None:
         raise NotFoundError("Server group not found")
-    rule = AlertRule(**body.model_dump())
+    rule = AlertRule(**body.model_dump(), created_by_id=user_id)
     session.add(rule)
     await session.commit()
     return rule

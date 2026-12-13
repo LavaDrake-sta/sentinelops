@@ -5,8 +5,8 @@ Event shapes:
     {"type": "server.logs", "server_id": "..."}      new log lines arrived
     {"type": "fleet.changed"}                         servers added/removed/status changed
 
-Not authenticated yet: like the rest of the dashboard API it is restricted to the admin
-network until Phase 8, which will require a token on connect.
+The handshake must carry a valid session cookie (same-origin browsers send it). Events
+only say *what* changed; the data itself is fetched over the authenticated REST API.
 """
 
 import asyncio
@@ -14,6 +14,7 @@ import contextlib
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.auth.deps import websocket_user
 from app.realtime.hub import Hub
 
 router = APIRouter(prefix="/v1", tags=["live"])
@@ -24,6 +25,12 @@ PING_INTERVAL_SECONDS = 25.0  # keeps proxies (nginx, Caddy, load balancers) fro
 @router.websocket("/live")
 async def live(websocket: WebSocket) -> None:
     hub: Hub = websocket.app.state.hub
+    # A short-lived session: the socket may stay open for hours, the DB connection must not.
+    async with websocket.app.state.sessionmaker() as session:
+        user = await websocket_user(websocket, session)
+    if user is None:
+        await websocket.close(code=4401, reason="Sign in to continue")
+        return
     await websocket.accept()
     hub.add(websocket)
     try:

@@ -15,6 +15,7 @@ data "aws_iam_policy_document" "ec2_assume" {
 data "aws_caller_identity" "current" {}
 
 locals {
+  admin_password_parameter_arn = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${aws_ssm_parameter.admin_password.name}"
   join_token_parameter_arn = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${aws_ssm_parameter.join_token.name}"
 }
 
@@ -25,6 +26,19 @@ locals {
 resource "aws_ssm_parameter" "join_token" {
   name        = "/${var.project}/join-token"
   description = "SentinelOps group join token, written by the control plane at boot"
+  type        = "SecureString"
+  value       = "pending"
+
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+
+# The first admin's password: generated on the control plane at boot, written here
+# encrypted, read by you with `terraform output admin_password_command`.
+resource "aws_ssm_parameter" "admin_password" {
+  name        = "/${var.project}/admin-password"
+  description = "SentinelOps first admin password, written by the control plane at boot"
   type        = "SecureString"
   value       = "pending"
 
@@ -48,7 +62,7 @@ resource "aws_iam_role_policy_attachment" "control_plane_ssm" {
 data "aws_iam_policy_document" "write_join_token" {
   statement {
     actions   = ["ssm:PutParameter"]
-    resources = [local.join_token_parameter_arn]
+    resources = [local.join_token_parameter_arn, local.admin_password_parameter_arn]
   }
 }
 

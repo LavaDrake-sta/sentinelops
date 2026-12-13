@@ -20,7 +20,7 @@ from app.models.metrics import (
 from app.models.recovery import RecoveryAction, RecoveryActionType, ServerRecoveryTarget
 from app.models.security import SecurityEvent, ServerSecurityState
 from app.models.server import Agent, EnrollmentToken, Server, ServerGroup
-from app.models.user import User
+from app.models.user import User, UserSession
 
 __all__ = [
     "Agent",
@@ -45,4 +45,5 @@ __all__ = [
     "ServerSecurityState",
     "ServiceStatusMetric",
     "User",
+    "UserSession",
 ]

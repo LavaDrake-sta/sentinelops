@@ -1,18 +1,29 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.api import install
 from app.api.agent import routes as agent_routes
-from app.api.v1 import agents, alerts, health, incidents, live, security, servers, telemetry
+from app.api.v1 import (
+    agents,
+    alerts,
+    auth,
+    health,
+    incidents,
+    live,
+    security,
+    servers,
+    telemetry,
+)
+from app.auth.deps import current_user
 
 api_router = APIRouter()
 # Probes are unversioned: orchestrators (Docker, Kubernetes) call fixed paths.
 api_router.include_router(health.router)
 api_router.include_router(install.router)
-api_router.include_router(servers.router)
-api_router.include_router(agents.router)
-api_router.include_router(telemetry.router)
-api_router.include_router(alerts.router)
-api_router.include_router(incidents.router)
-api_router.include_router(security.router)
-api_router.include_router(live.router)
+# Sign-in itself is public; everything else under /v1 needs a signed-in user (viewer or
+# more). Routes that change something ask for operator or admin on top of this.
+api_router.include_router(auth.router)
+signed_in = [Depends(current_user)]
+for module in (servers, agents, telemetry, alerts, incidents, security):
+    api_router.include_router(module.router, dependencies=signed_in)
+api_router.include_router(live.router)  # checks the session cookie in the handshake
 api_router.include_router(agent_routes.router)

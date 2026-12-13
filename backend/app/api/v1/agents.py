@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_app_settings
+from app.auth.deps import Admin
 from app.core.config import Settings
 from app.db.session import get_session
 from app.models.enums import Environment
@@ -50,10 +51,10 @@ class AgentTokenResponse(BaseModel):
     status_code=status.HTTP_201_CREATED,
 )
 async def create_agent_token(
-    server_id: uuid.UUID, request: Request, session: Session, settings: AppSettings
+    server_id: uuid.UUID, request: Request, session: Session, settings: AppSettings, user: Admin
 ) -> AgentTokenResponse:
     """Issue a token for this server. Any previous token stops working immediately."""
-    issued = await issue_agent_token(session, server_id)
+    issued = await issue_agent_token(session, server_id, user)
     return AgentTokenResponse(
         token=issued.token,
         token_prefix=issued.token_prefix,
@@ -106,7 +107,7 @@ async def list_join_tokens(session: Session) -> list[EnrollmentToken]:
     "/enrollment-tokens", response_model=JoinTokenCreated, status_code=status.HTTP_201_CREATED
 )
 async def create_enrollment_token(
-    body: JoinTokenCreate, request: Request, session: Session, settings: AppSettings
+    body: JoinTokenCreate, request: Request, session: Session, settings: AppSettings, user: Admin
 ) -> JoinTokenCreated:
     created = await create_join_token(
         session,
@@ -116,9 +117,11 @@ async def create_enrollment_token(
         expires_in=timedelta(hours=body.expires_in_hours),
         max_uses=body.max_uses,
         description=body.description,
+        actor=user,
     )
+    record = JoinTokenRead.model_validate(created.record)
     return JoinTokenCreated(
-        **JoinTokenRead.model_validate(created.record).model_dump(),
+        **record.model_dump(),
         token=created.token,
         install_command=install_command(
             public_api_url(request, settings), "--join-token", created.token
@@ -127,5 +130,7 @@ async def create_enrollment_token(
 
 
 @router.delete("/enrollment-tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_enrollment_token(token_id: uuid.UUID, session: Session) -> None:
-    await revoke_join_token(session, token_id)
+async def delete_enrollment_token(
+    token_id: uuid.UUID, session: Session, request: Request, user: Admin
+) -> None:
+    await revoke_join_token(session, token_id, user)

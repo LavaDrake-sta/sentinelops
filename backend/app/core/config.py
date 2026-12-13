@@ -7,7 +7,7 @@ Nothing secret has a default value: the app refuses to start without DATABASE_UR
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ASYNC_DRIVERS = ("postgresql+asyncpg://", "postgresql+psycopg://")
@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     retention_interval_seconds: float = Field(default=3600, gt=0)
     metrics_retention_days: int = Field(default=7, ge=1)
     logs_retention_days: int = Field(default=14, ge=1)
+
+    # Sign-in. The cookie is HTTPS-only unless this is turned off (local http only).
+    session_cookie_secure: bool = True
+    # First start: create this admin if there are no users (password >= 12 characters).
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_password: SecretStr | None = None
 
     # Alert engine
     alert_evaluation_interval_seconds: float = Field(default=30, gt=0)

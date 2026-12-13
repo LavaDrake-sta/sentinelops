@@ -12,9 +12,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import __version__
 from app.api.router import api_router
+from app.api.v1.auth import LoginLimits
 from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
@@ -23,9 +25,29 @@ from app.core.middleware import REQUEST_ID_HEADER, RequestContextMiddleware
 from app.core.ratelimit import AgentLimits
 from app.db.session import create_engine, create_sessionmaker
 from app.realtime.hub import Hub
+from app.services.users import ensure_bootstrap_admin
 from app.workers.scheduler import Scheduler
 
 logger = logging.getLogger("sentinelops")
+
+
+async def _bootstrap_admin(
+    settings: Settings, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """Create the first admin from configuration, once, on an installation without users."""
+    assert settings.bootstrap_admin_email and settings.bootstrap_admin_password  # noqa: S101
+    try:
+        async with sessionmaker() as session:
+            created = await ensure_bootstrap_admin(
+                session,
+                settings.bootstrap_admin_email,
+                settings.bootstrap_admin_password.get_secret_value(),
+            )
+        if created:
+            logger.info("bootstrap_admin_created", extra={"email": settings.bootstrap_admin_email})
+    except Exception:
+        # Never block startup (e.g. the database is still migrating): the CLI can do it.
+        logger.exception("bootstrap_admin_failed")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -39,6 +61,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         logger.info("startup", extra={"environment": settings.environment, "version": __version__})
+        password = settings.bootstrap_admin_password
+        if settings.bootstrap_admin_email and password and password.get_secret_value():
+            await _bootstrap_admin(settings, sessionmaker)
         if settings.background_jobs_enabled:
             scheduler.start()
         yield
@@ -59,6 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.sessionmaker = sessionmaker
     app.state.hub = hub
+    app.state.login_limits = LoginLimits()
     app.state.agent_limits = AgentLimits(
         agent_requests_per_minute=settings.agent_requests_per_minute,
         auth_failures=settings.auth_failures_per_ip,
