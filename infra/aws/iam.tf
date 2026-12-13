@@ -16,7 +16,7 @@ data "aws_caller_identity" "current" {}
 
 locals {
   admin_password_parameter_arn = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${aws_ssm_parameter.admin_password.name}"
-  join_token_parameter_arn = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${aws_ssm_parameter.join_token.name}"
+  join_token_parameter_arn     = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${aws_ssm_parameter.join_token.name}"
 }
 
 # The join token is created at runtime by the control plane (through its own API) and

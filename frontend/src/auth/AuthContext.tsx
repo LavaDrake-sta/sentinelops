@@ -47,7 +47,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
       return (
         <LoginPage
           onSignedIn={(user) => {
-            queryClient.clear(); // nothing cached from before sign-in leaks into the session
+            // Nothing cached from before sign-in leaks into the session. The "me" query
+            // itself stays: this gate is subscribed to it.
+            queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
             queryClient.setQueryData(meKey, user);
           }}
         />

@@ -58,7 +58,7 @@ function UserMenu() {
   const signOut = useMutation({
     mutationFn: () => apiPost<null>("/v1/auth/logout"),
     onSettled: () => {
-      queryClient.clear();
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       void queryClient.invalidateQueries({ queryKey: meKey });
     },
   });
