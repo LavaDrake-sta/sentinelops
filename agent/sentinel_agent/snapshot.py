@@ -29,18 +29,37 @@ from sentinel_agent.collectors.services import (
     systemd_is_running,
 )
 from sentinel_agent.collectors.top_processes import TopProcessCollector
-from sentinel_agent.config import CollectionConfig, SecurityConfig
+from sentinel_agent.config import AgentConfig, CollectionConfig, SecurityConfig
 from sentinel_agent.identity import read_machine_id
-from sentinel_agent.schemas import AgentInfo, RecoveryOffer, Snapshot
+from sentinel_agent.schemas import AgentInfo, MonitoringScope, RecoveryOffer, Snapshot
 from sentinel_agent.security.state import SecurityStateCollector
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-def build_agent_info(ps: ModuleType = psutil, recovery: RecoveryOffer | None = None) -> AgentInfo:
+def build_scope(config: AgentConfig) -> MonitoringScope:
+    """What this agent watches, as configured (shown on the dashboard's agent page)."""
+    return MonitoringScope(
+        interval_seconds=config.interval_seconds,
+        services=config.collection.services,
+        processes=config.collection.processes,
+        journald=config.logs.journald,
+        log_files=[str(f) for f in config.logs.files],
+        security=config.security.enabled,
+        auth_events=config.security.enabled and config.security.auth_events,
+        watched_files=config.security.watched_files if config.security.enabled else [],
+    )
+
+
+def build_agent_info(
+    ps: ModuleType = psutil,
+    recovery: RecoveryOffer | None = None,
+    scope: MonitoringScope | None = None,
+) -> AgentInfo:
     return AgentInfo(
         recovery=recovery,
+        scope=scope,
         agent_version=__version__,
         hostname=socket.gethostname(),
         platform=platform.system(),

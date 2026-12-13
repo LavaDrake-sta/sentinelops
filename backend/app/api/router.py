@@ -6,6 +6,7 @@ from app.api.v1 import (
     agents,
     alerts,
     auth,
+    fleet_agents,
     health,
     incidents,
     live,
@@ -24,7 +25,7 @@ api_router.include_router(install.router)
 # more). Routes that change something ask for operator or admin on top of this.
 api_router.include_router(auth.router)
 signed_in = [Depends(current_user)]
-for module in (servers, agents, telemetry, alerts, incidents, security, recovery):
+for module in (servers, agents, fleet_agents, telemetry, alerts, incidents, security, recovery):
     api_router.include_router(module.router, dependencies=signed_in)
 api_router.include_router(live.router)  # checks the session cookie in the handshake
 api_router.include_router(agent_routes.router)

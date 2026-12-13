@@ -450,3 +450,78 @@ export interface RecoveryOverview {
   catalog: RecoveryActionType[];
   actions: RecoveryAction[];
 }
+
+// ------------------------------------------------------------------ agents page
+
+export type IssueLevel = "critical" | "warning" | "info";
+
+export interface AgentIssue {
+  kind:
+    | "no_agent"
+    | "not_reporting"
+    | "late_reports"
+    | "data_lost"
+    | "backlog"
+    | "collector_errors"
+    | "outdated"
+    | "alerts"
+    | "security"
+    | "incidents";
+  level: IssueLevel;
+  text: string;
+}
+
+export interface AgentRow {
+  server_id: string;
+  server_name: string;
+  group_name: string | null;
+  environment: Environment;
+  server_status: ServerStatus;
+  health: "ok" | "warning" | "critical" | "none";
+  agent_version: string | null;
+  hostname: string | null;
+  last_ip: string | null;
+  last_seen_at: string | null;
+  interval_seconds: number | null;
+  reporting: { window_minutes: number; received: number; expected: number | null };
+  delivery: { buffered_snapshots: number; dropped_snapshots: number; buffered_logs: number; dropped_logs: number } | null;
+  watching: { services: number; processes: number; log_sources: number; watched_files: number } | null;
+  issues: AgentIssue[];
+}
+
+export interface AgentPage {
+  summary: {
+    total: number;
+    ok: number;
+    needs_attention: number;
+    not_reporting: number;
+    no_agent: number;
+    newest_version: string | null;
+  };
+  items: AgentRow[];
+  total: number;
+}
+
+export type AgentView = "attention" | "all" | "not_reporting" | "outdated";
+
+export interface AgentDetail {
+  row: AgentRow;
+  machine_id: string | null;
+  platform: string | null;
+  platform_release: string | null;
+  boot_time: string | null;
+  enrolled_at: string | null;
+  last_report_at: string | null;
+  journald: boolean;
+  auth_events: boolean;
+  security: boolean;
+  log_files: string[];
+  services: { name: string; state: string | null; ok: boolean }[];
+  processes: { name: string; running: boolean | null; instances: number | null }[];
+  watched_files: { path: string; status: string | null; last_change_at: string | null }[];
+  restart_allowed: string[];
+  collector_errors: string[];
+  alerts: Alert[];
+  security_events: SecurityEvent[];
+  pending_incidents: IncidentSummary[];
+}

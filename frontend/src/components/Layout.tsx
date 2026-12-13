@@ -92,6 +92,9 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
             <NavLink to="/" end className={navClass}>
               Fleet
             </NavLink>
+            <NavLink to="/agents" className={navClass}>
+              Agents
+            </NavLink>
             <AlertsLink />
             <IncidentsLink />
             <NavLink to="/security" className={navClass}>
@@ -99,9 +102,6 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
             </NavLink>
             {can("admin") && (
               <>
-                <NavLink to="/servers/new" className={navClass}>
-                  Add server
-                </NavLink>
                 <NavLink to="/users" className={navClass}>
                   Users
                 </NavLink>

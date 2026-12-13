@@ -32,7 +32,7 @@ from sentinel_agent.runtime import (
 )
 from sentinel_agent.schemas import MetricsBatch
 from sentinel_agent.security.auth import AuthEventCollector
-from sentinel_agent.snapshot import SnapshotCollector, build_agent_info
+from sentinel_agent.snapshot import SnapshotCollector, build_agent_info, build_scope
 from sentinel_agent.transport import HttpSender
 
 DEFAULT_CONFIG = Path("/etc/sentinelops/agent.yaml")
@@ -97,7 +97,7 @@ def run_service(config: AgentConfig) -> int:
     )
 
     recovery = RecoveryExecutor(config.recovery, config.collection.services)
-    info = build_agent_info(recovery=recovery.offers())
+    info = build_agent_info(recovery=recovery.offers(), scope=build_scope(config))
     if info.machine_id is None:
         logger.warning("machine_id_unavailable")
     agent = Agent(

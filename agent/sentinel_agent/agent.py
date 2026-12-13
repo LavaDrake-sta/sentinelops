@@ -15,6 +15,7 @@ from sentinel_agent.buffer import BoundedBuffer
 from sentinel_agent.recovery import RecoveryExecutor
 from sentinel_agent.schemas import (
     AgentInfo,
+    DeliveryStats,
     LogBatch,
     LogEntry,
     MetricsBatch,
@@ -121,7 +122,9 @@ class Agent:
         sent_all = self._drain(
             self.buffer,
             self._chunk,
-            lambda chunk: self._sender.send(MetricsBatch(agent=self._info, snapshots=chunk)),
+            lambda chunk: self._sender.send(
+                MetricsBatch(agent=self._info_with_delivery(), snapshots=chunk)
+            ),
             "snapshots",
         )
         if sent_all and self.log_buffer is not None:
@@ -138,6 +141,19 @@ class Agent:
                 lambda chunk: self._sender.send_security_events(SecurityEventBatch(events=chunk)),
                 "security_events",
             )
+
+    def _info_with_delivery(self) -> AgentInfo:
+        """The agent info plus the current delivery state, sent with every batch."""
+        return self._info.model_copy(
+            update={
+                "delivery": DeliveryStats(
+                    buffered_snapshots=len(self.buffer),
+                    dropped_snapshots=self.buffer.dropped,
+                    buffered_logs=len(self.log_buffer) if self.log_buffer is not None else 0,
+                    dropped_logs=self.log_buffer.dropped if self.log_buffer is not None else 0,
+                )
+            }
+        )
 
     def recover(self) -> None:
         """Report pending results, then take at most one action and run it."""
