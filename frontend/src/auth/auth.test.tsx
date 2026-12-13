@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -7,20 +7,30 @@ import { renderPage, stubApi, testUser } from "../test/render";
 import { AlertsPage } from "../features/alerts/AlertsPage";
 import { RulesPage } from "../features/alerts/RulesPage";
 import { IncidentPage } from "../features/incidents/IncidentPage";
+import { apiGet } from "../api/client";
+import { createQueryClient } from "../api/queryClient";
 import { AuthGate } from "./AuthContext";
 
 afterEach(() => vi.unstubAllGlobals());
 
 function renderGate() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createQueryClient(); // the app's real client, with its 401 handling
   return render(
     <QueryClientProvider client={client}>
       <AuthGate>
-        <p>the app</p>
+        <DataPage />
       </AuthGate>
     </QueryClientProvider>,
   );
 }
+
+function DataPage() {
+  const data = useQuery({ queryKey: ["servers"], queryFn: () => apiGet<unknown>("/v1/servers") });
+  return <p>the app {data.isError ? "(data failed)" : ""}</p>;
+}
+
+const signInRequired = () =>
+  new Response(JSON.stringify({ error: { code: "sign_in_required", message: "Sign in to continue" } }), { status: 401 });
 
 describe("AuthGate", () => {
   it("shows the sign-in page without a session, then the app", async () => {
@@ -29,9 +39,7 @@ describe("AuthGate", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string, init?: RequestInit) => {
-        if (input.endsWith("/auth/me") && !signedIn) {
-          return new Response(JSON.stringify({ error: { code: "sign_in_required", message: "Sign in to continue" } }), { status: 401 });
-        }
+        if (input.endsWith("/auth/me") && !signedIn) return signInRequired();
         if (input.endsWith("/auth/login")) {
           signedIn = true;
           calls.push({ body: JSON.parse(String(init?.body)) });
@@ -45,7 +53,7 @@ describe("AuthGate", () => {
     await userEvent.type(screen.getByLabelText("Password"), "correct horse battery");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByText("the app")).toBeInTheDocument();
+    expect(await screen.findByText(/^the app/)).toBeInTheDocument();
     expect(calls.at(-1)?.body).toEqual({ email: "op@example.com", password: "correct horse battery" });
   });
 
@@ -64,6 +72,37 @@ describe("AuthGate", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Too many failed attempts");
+  });
+});
+
+describe("session lifecycle", () => {
+  it("shows the sign-in page once, without asking the server again and again", async () => {
+    const fetchMock = vi.fn(async () => signInRequired());
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderGate();
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(fetchMock).toHaveBeenCalledTimes(1); // regression: the 401 used to refetch forever
+  });
+
+  it("goes back to the sign-in page when the session ends while using the app", async () => {
+    let sessionAlive = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.endsWith("/auth/me")) {
+          return sessionAlive ? new Response(JSON.stringify(testUser("viewer")), { status: 200 }) : signInRequired();
+        }
+        sessionAlive = false; // e.g. an admin turned this user off
+        return signInRequired();
+      }),
+    );
+
+    renderGate();
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
   });
 });
 
