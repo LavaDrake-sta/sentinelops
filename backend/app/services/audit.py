@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import request_id_ctx
+from app.core.logging import client_ip_ctx, request_id_ctx
 from app.models.audit import AuditLog
 from app.models.enums import ActorType
 from app.models.user import User
@@ -101,7 +101,7 @@ async def record_audit(
             resource_type=resource_type,
             resource_id=resource_id,
             success=success,
-            ip=ip,
+            ip=ip or client_ip_ctx.get(),
             request_id=request_id_ctx.get(),
             details=details or {},
         )

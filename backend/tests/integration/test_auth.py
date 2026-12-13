@@ -164,6 +164,17 @@ async def test_audit_trail_records_who_did_what(api: AsyncClient, as_role) -> No
     assert (await viewer.get("/api/v1/audit")).status_code == 403
 
 
+async def test_service_level_audit_rows_name_the_target_and_the_caller(api: AsyncClient) -> None:
+    server = (await api.post("/api/v1/servers", json={"name": "web-9"})).json()
+    await api.post(f"/api/v1/servers/{server['id']}/agent-token")
+
+    trail = (await api.get("/api/v1/audit")).json()["items"]
+    issued = next(e for e in trail if e["action"] == "agent.token_issued")
+
+    assert issued["details"]["name"] == "web-9"
+    assert issued["ip"] == "127.0.0.1"  # written in service code, with no Request in hand
+
+
 async def test_bootstrap_admin_is_created_once(
     db_session: AsyncSession, settings: Settings
 ) -> None:

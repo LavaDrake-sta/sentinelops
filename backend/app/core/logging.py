@@ -13,6 +13,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 request_id_ctx: ContextVar[str | None] = ContextVar("request_id", default=None)
+# The caller's address (after the proxy-headers middleware), for audit rows written deep in
+# service code that has no Request in hand.
+client_ip_ctx: ContextVar[str | None] = ContextVar("client_ip", default=None)
 
 # Attributes every LogRecord has; anything else on the record came from `extra=`.
 _STANDARD_ATTRS = frozenset(

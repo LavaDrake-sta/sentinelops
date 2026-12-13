@@ -69,7 +69,7 @@ async def issue_agent_token(
         actor=actor,
         resource_type="server",
         resource_id=str(server_id),
-        details={"token_prefix": agent.token_prefix},
+        details={"name": server.name, "token_prefix": agent.token_prefix},
     )
     await session.commit()
     return IssuedToken(token=token, token_prefix=agent.token_prefix, agent_id=agent.id)
