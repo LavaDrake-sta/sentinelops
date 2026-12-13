@@ -183,6 +183,28 @@ class RecoveryResult(BaseModel):
     finished_at: AwareDatetime
 
 
+class MonitoringScope(BaseModel):
+    """What this agent was told to watch (agent >= 0.6), so the dashboard can show it."""
+
+    interval_seconds: float
+    services: list[str] = Field(default_factory=list)
+    processes: list[str] = Field(default_factory=list)
+    journald: bool = False
+    log_files: list[str] = Field(default_factory=list)
+    security: bool = False
+    auth_events: bool = False
+    watched_files: list[str] = Field(default_factory=list)
+
+
+class DeliveryStats(BaseModel):
+    """How well delivery is going, as of this batch: waiting to be sent, and lost."""
+
+    buffered_snapshots: int = 0
+    dropped_snapshots: int = 0
+    buffered_logs: int = 0
+    dropped_logs: int = 0
+
+
 class AgentInfo(BaseModel):
     agent_version: str
     hostname: str
@@ -191,6 +213,8 @@ class AgentInfo(BaseModel):
     boot_time: AwareDatetime
     machine_id: str | None = None
     recovery: RecoveryOffer | None = None  # None: recovery is off on this host
+    scope: MonitoringScope | None = None  # agents from v0.6 on
+    delivery: DeliveryStats | None = None  # agents from v0.6 on
 
 
 class MetricsBatch(BaseModel):

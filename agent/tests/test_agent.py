@@ -285,3 +285,40 @@ def test_security_events_are_shipped_after_logs() -> None:
 
     assert [e.source_ip for b in sender.security for e in b.events] == ["203.0.113.7"]
     assert agent.security_buffer is not None and len(agent.security_buffer) == 0
+
+
+def test_every_batch_says_how_much_is_waiting_and_how_much_was_lost() -> None:
+    # Room for two snapshots; three cycles fail, the fourth collects one more and sends.
+    sender = ScriptedSender([TransientError("down")] * 3)
+    clock = FakeClock()
+    agent = make_agent(sender, clock, buffer_size=2)
+    for _ in range(3):
+        agent.tick()
+        clock.advance(400)
+
+    agent.tick()  # the API is back: four collected, room for two, so two were lost
+
+    delivery = sender.sent[0].agent.delivery
+    assert delivery is not None
+    assert delivery.dropped_snapshots == 2
+    assert delivery.buffered_snapshots == 2  # what was waiting when this batch went out
+
+
+def test_the_agent_reports_what_it_watches() -> None:
+    from sentinel_agent.config import load_config
+    from sentinel_agent.snapshot import build_scope
+
+    config = load_config(
+        None,
+        env={
+            "SENTINEL_AGENT_API_URL": "https://api.example.com",
+            "SENTINEL_AGENT_TOKEN": "t",
+            "SENTINEL_AGENT_SERVICES": "nginx,cron",
+            "SENTINEL_AGENT_PROCESSES": "nginx",
+        },
+    )
+    scope = build_scope(config)
+    assert scope.services == ["nginx.service", "cron.service"]
+    assert scope.processes == ["nginx"]
+    assert scope.interval_seconds == config.interval_seconds
+    assert scope.security and "/etc/shadow" in scope.watched_files

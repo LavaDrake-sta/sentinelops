@@ -155,6 +155,34 @@ class RecoveryCapabilitiesIn(_Strict):
     health_check: list[UnitName] = Field(default_factory=list, max_length=100)
 
 
+class MonitoringScopeIn(_Strict):
+    """What the agent watches, from its configuration (agent >= 0.6)."""
+
+    interval_seconds: float = Field(gt=0, le=3600)
+    services: list[Annotated[str, StringConstraints(max_length=255)]] = Field(
+        default_factory=list, max_length=200
+    )
+    processes: list[Annotated[str, StringConstraints(max_length=255)]] = Field(
+        default_factory=list, max_length=200
+    )
+    journald: bool = False
+    log_files: list[Annotated[str, StringConstraints(max_length=1024)]] = Field(
+        default_factory=list, max_length=100
+    )
+    security: bool = False
+    auth_events: bool = False
+    watched_files: list[Annotated[str, StringConstraints(max_length=1024)]] = Field(
+        default_factory=list, max_length=200
+    )
+
+
+class DeliveryStatsIn(_Strict):
+    buffered_snapshots: int = Field(default=0, ge=0)
+    dropped_snapshots: int = Field(default=0, ge=0)
+    buffered_logs: int = Field(default=0, ge=0)
+    dropped_logs: int = Field(default=0, ge=0)
+
+
 class AgentInfoIn(_Strict):
     agent_version: Annotated[str, StringConstraints(max_length=32)]
     hostname: ShortText
@@ -163,6 +191,8 @@ class AgentInfoIn(_Strict):
     boot_time: AwareDatetime
     machine_id: MachineId | None = None  # agents from v0.2 on
     recovery: RecoveryCapabilitiesIn | None = None  # agents from v0.5 on
+    scope: MonitoringScopeIn | None = None  # agents from v0.6 on
+    delivery: DeliveryStatsIn | None = None  # agents from v0.6 on
 
 
 class MetricsBatchIn(_Strict):
