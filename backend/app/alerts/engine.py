@@ -33,7 +33,9 @@ logger = logging.getLogger(__name__)
 GROUP_DEGRADED_PREFIX = "system:group_degraded:"
 # Statuses the engine may move between; pending and offline belong to the heartbeat.
 _ALERTABLE = (ServerStatus.HEALTHY, ServerStatus.WARNING, ServerStatus.CRITICAL)
-_UP = (ServerStatus.HEALTHY, ServerStatus.WARNING)
+# "Up" for group availability = still reporting. A critical alert (a full disk, a
+# brute-force attempt) does not mean the server stopped serving; offline does.
+_UP = (ServerStatus.HEALTHY, ServerStatus.WARNING, ServerStatus.CRITICAL)
 
 
 @dataclass(frozen=True, slots=True)

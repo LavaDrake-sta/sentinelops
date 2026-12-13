@@ -287,3 +287,22 @@ async def test_anomaly_fires_on_a_server_that_is_unusually_busy_for_itself(
     assert [a.title for a in report.opened] == ["quiet: CPU 60%, unusually above its normal 11%"]
     details = (await active(db_session))[0].details
     assert details["score"] >= 4 and details["baseline_minutes"] >= 60
+
+
+async def test_a_server_with_a_critical_alert_still_counts_as_up_for_its_group(
+    api: AsyncClient, db_session: AsyncSession
+) -> None:
+    group = (
+        await api.post("/api/v1/server-groups", json={"name": "shop", "min_healthy_servers": 2})
+    ).json()
+    fleet = Fleet(api)
+    await fleet.add("web-1", group_id=group["id"])
+    await fleet.add("web-2", group_id=group["id"])
+    db_session.add(rule(metric=AlertMetric.DISK_PERCENT, comparison=Comparison.GT, threshold=90))
+    await db_session.commit()
+    await fleet.report("web-1", NOW - timedelta(minutes=1), 1, disk=99)  # critical, still serving
+    await fleet.report("web-2", NOW - timedelta(minutes=1), 1)
+
+    report = await evaluate_all(db_session, now=NOW)
+
+    assert [a.title for a in report.opened] == ["web-1 /: Disk 99% (> 90%)"]  # no group alert
