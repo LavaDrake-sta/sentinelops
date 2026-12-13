@@ -94,6 +94,9 @@ export function Layout({ live, children }: { live: LiveState; children: ReactNod
             </NavLink>
             <AlertsLink />
             <IncidentsLink />
+            <NavLink to="/agents" className={navClass}>
+              Agents
+            </NavLink>
             <NavLink to="/security" className={navClass}>
               Security
             </NavLink>

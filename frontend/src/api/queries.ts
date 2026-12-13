@@ -19,6 +19,9 @@ import type {
   LogLevel,
   LogPage,
   LogSource,
+  AgentDetail,
+  AgentPage,
+  AgentView,
   Page,
   RecoveryOverview,
   Server,
@@ -52,6 +55,8 @@ export const keys = {
   securityEvents: (filters: SecurityFilters) => ["security", "events", filters] as const,
   fleetSecurity: ["security", "fleet"] as const,
   recovery: (id: string) => ["recovery", id] as const,
+  agents: (view: string, q: string, limit: number) => ["agents", view, q, limit] as const,
+  agent: (id: string) => ["agents", "one", id] as const,
 };
 
 export interface SecurityFilters {
@@ -157,6 +162,27 @@ export function useIncident(id: string) {
 
 export function useServerSecurity(id: string) {
   return useQuery({ queryKey: keys.serverSecurity(id), queryFn: () => apiGet<ServerSecurity>(`/v1/servers/${id}/security`) });
+}
+
+export function useAgents(view: AgentView, q: string, limit: number) {
+  return useQuery({
+    queryKey: keys.agents(view, q, limit),
+    queryFn: () => {
+      const params = new URLSearchParams({ view, limit: String(limit) });
+      if (q) params.set("q", q);
+      return apiGet<AgentPage>(`/v1/agents?${params}`);
+    },
+    placeholderData: (previous) => previous, // keep the list while a search refines it
+    refetchInterval: 15_000, // reporting counts move with every agent report
+  });
+}
+
+export function useAgent(id: string) {
+  return useQuery({
+    queryKey: keys.agent(id),
+    queryFn: () => apiGet<AgentDetail>(`/v1/agents/${id}`),
+    refetchInterval: 15_000,
+  });
 }
 
 export function useRecovery(id: string) {

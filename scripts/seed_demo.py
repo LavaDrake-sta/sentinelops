@@ -297,9 +297,41 @@ def snapshot(spec: dict[str, Any], t: datetime, rnd: random.Random, boot: dateti
     }
 
 
+# What each simulated agent says it watches (agent >= 0.6), and one that lost data
+# during an earlier outage, so the Agents page has something to point at.
+LOG_FILES = {"web": ["/var/log/nginx/error.log", "/srv/shop-api/app.log"], "db": ["/var/log/postgresql/postgresql-16-main.log"]}
+WATCHED_FILES = [
+    "/etc/passwd",
+    "/etc/shadow",
+    "/etc/group",
+    "/etc/sudoers",
+    "/etc/ssh/sshd_config",
+    "/root/.ssh/authorized_keys",
+    "/home/*/.ssh/authorized_keys",
+]
+DROPPED = {"payments-db": 37}
+
+
 def agent_info(spec: dict[str, Any], boot: datetime) -> dict[str, Any]:
+    role = spec["role"]
     return {
-        "agent_version": "0.5.0",
+        "agent_version": "0.6.0",
+        "scope": {
+            "interval_seconds": 10,
+            "services": [name for name, _, _ in SERVICES.get(role, [])],
+            "processes": [name for name, _, _ in PROCESSES.get(role, [])],
+            "journald": True,
+            "log_files": LOG_FILES.get(role, []),
+            "security": True,
+            "auth_events": True,
+            "watched_files": WATCHED_FILES,
+        },
+        "delivery": {
+            "buffered_snapshots": 0,
+            "dropped_snapshots": DROPPED.get(spec["name"], 0),
+            "buffered_logs": 0,
+            "dropped_logs": 0,
+        },
         "recovery": RECOVERY_OFFERS.get(spec["role"]),
         "hostname": f"ip-10-0-1-{10 + SERVERS.index(spec)}",
         "platform": "Linux",
