@@ -303,10 +303,7 @@ LOG_FILES = {"web": ["/var/log/nginx/error.log", "/srv/shop-api/app.log"], "db":
 WATCHED_FILES = [
     "/etc/passwd",
     "/etc/shadow",
-    "/etc/group",
-    "/etc/sudoers",
     "/etc/ssh/sshd_config",
-    "/root/.ssh/authorized_keys",
     "/home/*/.ssh/authorized_keys",
 ]
 DROPPED = {"payments-db": 37}

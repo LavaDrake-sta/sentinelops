@@ -5,12 +5,13 @@ queries (not one per server), sorted so that what needs a person comes first. Th
 default view hides every agent that is fine.
 """
 
+import fnmatch
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundError
@@ -111,9 +112,19 @@ async def _gather(
         return []
     ids = list(facts)
 
+    # Received and expected are counted over the same span: the window, or less when
+    # the agent was installed inside it (so back-filled history is not counted).
+    window_start = func.greatest(
+        literal(now - WINDOW), func.coalesce(Agent.created_at, literal(now - WINDOW))
+    )
     received = await session.execute(
         select(MetricSnapshot.server_id, func.count())
-        .where(MetricSnapshot.server_id.in_(ids), MetricSnapshot.collected_at >= now - WINDOW)
+        .join(
+            Agent,
+            (Agent.server_id == MetricSnapshot.server_id) & Agent.revoked_at.is_(None),
+            isouter=True,
+        )
+        .where(MetricSnapshot.server_id.in_(ids), MetricSnapshot.collected_at >= window_start)
         .group_by(MetricSnapshot.server_id)
     )
     for server_id, count in received.all():
@@ -399,10 +410,22 @@ async def agent_detail(
     last_changes: dict[str, datetime] = {
         resource: at for resource, at in change_rows.all() if resource is not None
     }
-    paths = list(dict.fromkeys([*scope.get("watched_files", []), *file_status]))
-    # A glob in the configuration ("/home/*/.ssh/authorized_keys") is shown through the
-    # files it matched, which are in the security state.
-    paths = [p for p in paths if "*" not in p or p not in file_status]
+    # A pattern in the configuration ("/home/*/.ssh/authorized_keys") is shown through
+    # the files it matched; only a pattern that matched nothing is listed itself.
+    configured = scope.get("watched_files", [])
+    paths = list(
+        dict.fromkeys(
+            [
+                *(
+                    p
+                    for p in configured
+                    if not any(ch in p for ch in "*?[")
+                    or not any(fnmatch.fnmatchcase(f, p) for f in file_status)
+                ),
+                *file_status,
+            ]
+        )
+    )
 
     alerts = await session.scalars(
         select(Alert)

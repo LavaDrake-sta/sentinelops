@@ -131,16 +131,18 @@ async def test_late_reports_are_measured_against_the_agents_own_interval(
 ) -> None:
     fleet = Fleet(api)
     await fleet.add("web-1")
-    await report(fleet, "web-1", count=3)  # 3 reports where 15 s promises far more
+    # One report now, plus two back-filled from before the agent was installed: those
+    # are history, not reporting, and must not count (regression: "14 of 9").
+    await report(fleet, "web-1", count=3)
 
     later = datetime.now(UTC) + timedelta(minutes=10)
     page = await list_agents(db_session, view="all", now=later)
 
     row = page.items[0]
-    assert row.reporting.received == 3
+    assert row.reporting.received == 1
     assert row.reporting.expected == 40  # 10 minutes since enrollment / 15 s
     assert row.issues[0].kind == "late_reports"
-    assert row.issues[0].text == "Only 3 of 40 reports in the last 15 minutes"
+    assert row.issues[0].text == "Only 1 of 40 reports in the last 15 minutes"
 
 
 async def test_one_agent_in_depth(api: AsyncClient, db_session: AsyncSession) -> None:
@@ -175,3 +177,35 @@ async def test_viewers_can_see_the_agents(
 ) -> None:
     viewer = await as_role("viewer")
     assert (await viewer.get("/api/v1/agents")).status_code == 200
+
+
+async def test_a_watched_pattern_is_shown_through_the_files_it_matched(api: AsyncClient) -> None:
+    fleet = Fleet(api)
+    server_id = await fleet.add("web-1")
+    scope = {
+        **SCOPE,
+        "watched_files": ["/etc/passwd", "/home/*/.ssh/authorized_keys", "/srv/*.key"],
+    }
+    security = {
+        "collected_at": datetime.now(UTC).isoformat(),
+        "sessions": [],
+        "listening": [],
+        "files": [
+            {"path": "/etc/passwd", "status": "ok", "sha256": "1" * 64, "size_bytes": 10},
+            {
+                "path": "/home/ec2-user/.ssh/authorized_keys",
+                "status": "ok",
+                "sha256": "2" * 64,
+                "size_bytes": 10,
+            },
+        ],
+    }
+    await report(fleet, "web-1", scope=scope, security=security)
+
+    detail = (await api.get(f"/api/v1/agents/{server_id}")).json()
+
+    assert [f["path"] for f in detail["watched_files"]] == [
+        "/etc/passwd",
+        "/srv/*.key",  # matched nothing: listed itself, so the gap is visible
+        "/home/ec2-user/.ssh/authorized_keys",  # the pattern's match, not the pattern
+    ]
