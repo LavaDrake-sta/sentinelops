@@ -1,7 +1,6 @@
-# ADR 0007: Server-side sessions in an HttpOnly cookie, not JWTs
+# ADR-0007: Server-side sessions in an HttpOnly cookie, not JWTs
 
-- Status: accepted (Phase 8)
-- Date: 2026-12-13
+**Status:** Accepted (Phase 8, 2026-12-13)
 
 ## Context
 
