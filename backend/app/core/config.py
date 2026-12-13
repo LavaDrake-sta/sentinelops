@@ -62,6 +62,12 @@ class Settings(BaseSettings):
     # Optional: POST opened/resolved alerts here (Slack/Discord-compatible JSON "text").
     alert_webhook_url: str | None = None
 
+    # Controlled recovery (see docs/adr/0008): how long a queued action waits for the agent,
+    # and how long a taken action may run before it is reported as "no result".
+    recovery_queue_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    recovery_result_deadline_seconds: int = Field(default=180, ge=30, le=3600)
+    recovery_expiry_interval_seconds: float = Field(default=15, gt=0)
+
     # Abuse limits for the public agent endpoints (see app/core/ratelimit.py).
     max_request_body_bytes: int = Field(default=5 * 1024 * 1024, ge=64 * 1024)
     agent_requests_per_minute: int = Field(default=120, ge=1)

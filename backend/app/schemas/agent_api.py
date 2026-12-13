@@ -4,6 +4,7 @@ Mirrors `agent/sentinel_agent/schemas.py` (schema version 1). The backend valida
 strictly: these models are the boundary between untrusted machines and the database.
 """
 
+import uuid
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, IPvAnyAddress, StringConstraints
@@ -137,6 +138,23 @@ class SnapshotIn(_Strict):
     )
 
 
+# systemd unit names: letters, digits and :-_.@\ ; never starting with "-" (a flag).
+UnitName = Annotated[
+    str,
+    StringConstraints(
+        min_length=1, max_length=255, pattern=r"^[A-Za-z0-9:_.@\\][A-Za-z0-9:_.@\\-]*$"
+    ),
+]
+
+
+class RecoveryCapabilitiesIn(_Strict):
+    """What the agent's local allowlist permits (agent >= 0.5). The server never queues
+    an action the agent has not offered; the agent checks again before running it."""
+
+    restart_service: list[UnitName] = Field(default_factory=list, max_length=100)
+    health_check: list[UnitName] = Field(default_factory=list, max_length=100)
+
+
 class AgentInfoIn(_Strict):
     agent_version: Annotated[str, StringConstraints(max_length=32)]
     hostname: ShortText
@@ -144,6 +162,7 @@ class AgentInfoIn(_Strict):
     platform_release: Annotated[str, StringConstraints(max_length=128)]
     boot_time: AwareDatetime
     machine_id: MachineId | None = None  # agents from v0.2 on
+    recovery: RecoveryCapabilitiesIn | None = None  # agents from v0.5 on
 
 
 class MetricsBatchIn(_Strict):
@@ -206,3 +225,28 @@ class EnrollResponse(BaseModel):
     server_name: str
     agent_token: str
     environment: Environment
+
+
+# ---------------------------------------------------------------- recovery commands
+
+
+class RecoveryCommandOut(BaseModel):
+    id: uuid.UUID
+    action_type: str
+    target: str
+    expires_at: AwareDatetime
+
+
+class RecoveryClaimOut(BaseModel):
+    commands: list[RecoveryCommandOut]
+
+
+MAX_RECOVERY_OUTPUT = 8000
+
+
+class RecoveryResultIn(_Strict):
+    succeeded: bool
+    exit_code: int | None = None
+    output: Annotated[str, StringConstraints(max_length=MAX_RECOVERY_OUTPUT)] = ""
+    started_at: AwareDatetime
+    finished_at: AwareDatetime

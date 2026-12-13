@@ -5,6 +5,7 @@ an agent credential can only push data for its own server, nothing else.
 """
 
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated
@@ -24,8 +25,11 @@ from app.schemas.agent_api import (
     IngestResult,
     LogBatchIn,
     MetricsBatchIn,
+    RecoveryClaimOut,
+    RecoveryResultIn,
     SecurityEventBatchIn,
 )
+from app.services import recovery
 from app.services.agents import authenticate_agent, enroll
 from app.services.ingestion import ingest_logs, ingest_metrics
 from app.services.security import ingest_security_events
@@ -134,3 +138,31 @@ async def push_logs(
     if result.accepted:
         await hub_of(request).publish({"type": "server.logs", "server_id": server_id})
     return result
+
+
+@router.post("/recovery/claim", response_model=RecoveryClaimOut)
+async def claim_recovery_actions(
+    agent: CurrentAgent, request: Request, session: Session
+) -> RecoveryClaimOut:
+    """Agents with recovery turned on ask for work once per cycle (agent >= 0.5)."""
+    claimed = await recovery.claim(session, agent)
+    if claimed.commands:
+        await hub_of(request).publish(
+            {"type": "server.recovery", "server_id": str(agent.server_id)}
+        )
+    return claimed
+
+
+@router.post("/recovery/{action_id}/result", status_code=status.HTTP_204_NO_CONTENT)
+async def report_recovery_result(
+    action_id: uuid.UUID,
+    body: RecoveryResultIn,
+    agent: CurrentAgent,
+    request: Request,
+    session: Session,
+) -> None:
+    outcome = await recovery.record_result(session, agent, action_id, body)
+    if outcome.changed:
+        await hub_of(request).publish(
+            {"type": "server.recovery", "server_id": str(agent.server_id)}
+        )

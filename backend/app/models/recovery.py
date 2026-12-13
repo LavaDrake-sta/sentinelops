@@ -85,5 +85,14 @@ class RecoveryAction(UUIDPrimaryKey, Base):
             postgresql_where=text("status = 'queued'"),
         ),
         Index("ix_recovery_actions_server_requested", "server_id", requested_at.desc()),
+        # One open (queued or running) action per target: a double click cannot queue two.
+        Index(
+            "uq_recovery_actions_open",
+            "server_id",
+            "action_type",
+            "target",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'dispatched')"),
+        ),
         CheckConstraint("expires_at > requested_at", name="expires_after_request"),
     )
