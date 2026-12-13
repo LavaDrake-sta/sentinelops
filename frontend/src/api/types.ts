@@ -408,3 +408,45 @@ export interface AuditEntry {
   ip: string | null;
   details: Record<string, unknown>;
 }
+
+// ------------------------------------------------------------------ recovery (Phase 9)
+
+export type RecoveryStatus = "queued" | "dispatched" | "succeeded" | "failed" | "expired" | "cancelled";
+
+export interface RecoveryActionType {
+  key: string;
+  description: string;
+  min_role: UserRole;
+  requires_confirmation: boolean;
+}
+
+export interface RecoveryTarget {
+  action_type: string;
+  target: string;
+}
+
+export interface RecoveryAction {
+  id: string;
+  server_id: string;
+  action_type: string;
+  target: string;
+  status: RecoveryStatus;
+  requested_by_id: string | null;
+  requested_by: string | null;
+  alert_id: string | null;
+  requested_at: string;
+  expires_at: string;
+  dispatched_at: string | null;
+  completed_at: string | null;
+  exit_code: number | null;
+  output: string | null;
+}
+
+export interface RecoveryOverview {
+  server_id: string;
+  enabled: boolean;
+  targets: RecoveryTarget[];
+  agent_offers: { restart_service: string[]; health_check: string[] } | null;
+  catalog: RecoveryActionType[];
+  actions: RecoveryAction[];
+}

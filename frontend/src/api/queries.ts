@@ -20,6 +20,7 @@ import type {
   LogPage,
   LogSource,
   Page,
+  RecoveryOverview,
   Server,
   ServerGroup,
   ServerVitals,
@@ -50,6 +51,7 @@ export const keys = {
   serverSecurity: (id: string) => ["security", "server", id] as const,
   securityEvents: (filters: SecurityFilters) => ["security", "events", filters] as const,
   fleetSecurity: ["security", "fleet"] as const,
+  recovery: (id: string) => ["recovery", id] as const,
 };
 
 export interface SecurityFilters {
@@ -155,6 +157,16 @@ export function useIncident(id: string) {
 
 export function useServerSecurity(id: string) {
   return useQuery({ queryKey: keys.serverSecurity(id), queryFn: () => apiGet<ServerSecurity>(`/v1/servers/${id}/security`) });
+}
+
+export function useRecovery(id: string) {
+  return useQuery({
+    queryKey: keys.recovery(id),
+    queryFn: () => apiGet<RecoveryOverview>(`/v1/servers/${id}/recovery`),
+    // Live updates refresh it; polling covers a dropped connection while something runs.
+    refetchInterval: (query) =>
+      query.state.data?.actions.some((a) => a.status === "queued" || a.status === "dispatched") ? 3_000 : false,
+  });
 }
 
 export function useFleetSecurity() {
