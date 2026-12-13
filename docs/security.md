@@ -77,7 +77,22 @@ processes are never collected (they can contain secrets).
   or with `python -m app.cli create-user`. On AWS the password is generated on the
   instance and stored encrypted in Parameter Store.
 
+## Controlled recovery (Phase 9)
+
+- **Four checks:** the catalog (with a minimum role), the server's allowlist (off by
+  default, admins), what the agent offers (its local list in root-owned `agent.yaml`), and
+  the agent checking that list again before it runs anything. Details and trade-offs:
+  [ADR 0008](adr/0008-recovery-at-most-once-polkit.md).
+- **No shell, no new privilege:** fixed argv with `--` before the unit name; unit names
+  are validated by the API, the agent and the installer. `systemctl restart` is permitted
+  by a polkit rule for exactly that verb, those units and the agent's user. The agent
+  keeps `NoNewPrivileges`.
+- **Changes are confirmed:** restarting needs an explicit confirmation in the request
+  (the dashboard asks first); read-only checks do not.
+- **At most once:** each action is handed out once (`SKIP LOCKED`) and never re-run; a
+  lost result is shown as unknown. One open action per target.
+- **Audited end to end:** request, hand-out, result, expiry and allowlist changes.
+
 ## Still open
 
 - Two-factor sign-in (TOTP) for admins.
-- Controlled recovery actions: Phase 9.

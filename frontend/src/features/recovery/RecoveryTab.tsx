@@ -63,7 +63,8 @@ export function ActionButton({
 
   const button = "rounded-md border px-3 py-1.5 text-sm disabled:opacity-60";
   return (
-    <div className="flex flex-col items-start gap-2">
+    // Inside an alert row the confirmation takes its own line, below the alert.
+    <div className={`flex flex-col items-start gap-2 ${confirming && compact ? "order-last basis-full" : ""}`}>
       {!confirming && (
         <button
           type="button"
@@ -79,7 +80,7 @@ export function ActionButton({
         <div
           role="alertdialog"
           aria-labelledby={`confirm-${target.action_type}-${target.target}`}
-          className={`flex flex-col gap-3 rounded-md border border-ink bg-surface p-3 ${compact ? "" : "max-w-md"}`}
+          className="flex max-w-xl flex-col gap-3 rounded-md border border-ink bg-surface p-3"
         >
           <p id={`confirm-${target.action_type}-${target.target}`} className="text-sm">
             <strong>{label} on {serverName}?</strong> Open connections to it will drop for a moment.

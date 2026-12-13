@@ -1,6 +1,7 @@
 # ADR-0003: Recovery commands are delivered by agent polling
 
-**Status:** Accepted
+**Status:** Accepted. Refined by [ADR-0008](0008-recovery-at-most-once-polkit.md): polkit instead of
+sudo, one claim per report cycle, and "exactly once" means hand-out (execution is at most once).
 
 ## Context
 Recovery actions (e.g. restart an approved systemd unit) must reach the agent without

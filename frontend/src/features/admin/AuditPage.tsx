@@ -12,6 +12,7 @@ const FILTERS = [
   { label: "Servers", prefix: "server." },
   { label: "Alerts and rules", prefix: "alert" },
   { label: "Incidents", prefix: "incident." },
+  { label: "Recovery", prefix: "recovery." },
 ];
 
 export function AuditPage() {

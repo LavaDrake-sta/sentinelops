@@ -124,12 +124,16 @@ A security module inside the existing agent (0.4.0; one agent per server; can be
 - [x] First admin from environment variables or `python -m app.cli create-user`; Users page for the rest
 - [x] TLS via reverse proxy (Caddy + Let's Encrypt, see infra/aws)
 
-## ⬜ Phase 9 — Controlled recovery
-- [ ] Per-server allowlist of actions and targets; off by default
-- [ ] Command queue with TTL and exactly-once dispatch (`SKIP LOCKED`)
-- [ ] Agent-side local allowlist and least-privilege executor
-- [ ] Confirmation flow in the UI
-- [ ] Demo: stop nginx on a VM → alert → restart from dashboard → audit entry
+## ✅ Phase 9 — Controlled recovery
+- [x] Per-server allowlist of actions and targets; off by default (admins)
+- [x] Queue with TTL; exactly-once hand-out (`SKIP LOCKED`), at-most-once execution
+      ([ADR-0008](docs/adr/0008-recovery-at-most-once-polkit.md)); one open action per target
+- [x] Agent 0.5.0: local allowlist (reported, then re-checked), fixed argv, no shell;
+      privilege through a polkit rule for exactly `restart` on exactly those units
+- [x] Dashboard: Recovery tab, confirmation step, history with output; restart from an alert
+- [x] Every step audited: request, hand-out, result, expiry, allowlist changes
+- [ ] Demo on AWS: stop nginx on a web server → alert → restart from the dashboard → audit entry
+      (the web servers install with `--allow-restart nginx`)
 
 ## ⬜ Phase 10 — Testing, Docker, CI/CD, documentation
 - [ ] Multi-server demo: Compose profile with several simulated agents

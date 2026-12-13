@@ -236,7 +236,11 @@ async def request_action(
         actor=actor,
         resource_type="recovery_action",
         resource_id=str(action.id),
-        details={"name": server_name, "action_type": body.action_type, "target": body.target},
+        details={
+            "name": f"{body.target} on {server_name}",
+            "action_type": body.action_type,
+            "target": body.target,
+        },
     )
     await session.commit()
     await session.refresh(action)
@@ -274,7 +278,11 @@ async def cancel_action(
         actor=actor,
         resource_type="recovery_action",
         resource_id=str(action_id),
-        details={"action_type": action.action_type, "target": action.target},
+        details={
+            "name": action.target,
+            "action_type": action.action_type,
+            "target": action.target,
+        },
     )
     await session.commit()
     return RecoveryActionRead.model_validate(action)
@@ -289,6 +297,7 @@ async def claim(session: AsyncSession, agent: Agent, limit: int = 1) -> Recovery
         CLAIM_SQL,
         {"server_id": agent.server_id, "limit": limit},
     )
+    server_name = await session.scalar(select(Server.name).where(Server.id == agent.server_id))
     commands = [
         RecoveryCommandOut(
             id=r.id, action_type=r.action_type, target=r.target, expires_at=r.expires_at
@@ -303,7 +312,11 @@ async def claim(session: AsyncSession, agent: Agent, limit: int = 1) -> Recovery
             actor_label=f"agent {agent.token_prefix}",
             resource_type="recovery_action",
             resource_id=str(command.id),
-            details={"action_type": command.action_type, "target": command.target},
+            details={
+                "name": f"{command.target} on {server_name}",
+                "action_type": command.action_type,
+                "target": command.target,
+            },
         )
     await session.commit()
     return RecoveryClaimOut(commands=commands)
@@ -331,6 +344,7 @@ async def record_result(
             return ResultOutcome(action, changed=False)
         raise ConflictError(f"This action was never handed out (it is {action.status.value})")
 
+    server_name = await session.scalar(select(Server.name).where(Server.id == agent.server_id))
     action.status = RecoveryStatus.SUCCEEDED if body.succeeded else RecoveryStatus.FAILED
     action.exit_code = body.exit_code
     action.output = body.output
@@ -344,6 +358,7 @@ async def record_result(
         resource_id=str(action.id),
         success=body.succeeded,
         details={
+            "name": f"{action.target} on {server_name}",
             "action_type": action.action_type,
             "target": action.target,
             "exit_code": body.exit_code,
@@ -363,7 +378,7 @@ async def expire_actions(
         update(RecoveryAction)
         .where(RecoveryAction.status == RecoveryStatus.QUEUED, RecoveryAction.expires_at <= now)
         .values(status=RecoveryStatus.EXPIRED, completed_at=now, output=NOT_PICKED_UP)
-        .returning(RecoveryAction.id, RecoveryAction.server_id)
+        .returning(RecoveryAction.id, RecoveryAction.server_id, RecoveryAction.target)
     )
     no_result = await session.execute(
         update(RecoveryAction)
@@ -372,11 +387,11 @@ async def expire_actions(
             RecoveryAction.dispatched_at <= now - result_deadline,
         )
         .values(status=RecoveryStatus.EXPIRED, completed_at=now, output=NO_RESULT)
-        .returning(RecoveryAction.id, RecoveryAction.server_id)
+        .returning(RecoveryAction.id, RecoveryAction.server_id, RecoveryAction.target)
     )
     servers: set[uuid.UUID] = set()
     for rows, reason in ((never_taken.all(), "not_picked_up"), (no_result.all(), "no_result")):
-        for action_id, server_id in rows:
+        for action_id, server_id, target in rows:
             servers.add(server_id)
             await record_audit(
                 session,
@@ -385,7 +400,7 @@ async def expire_actions(
                 resource_type="recovery_action",
                 resource_id=str(action_id),
                 success=False,
-                details={"reason": reason},
+                details={"name": target, "reason": reason},
             )
     await session.commit()
     return sorted(servers)
