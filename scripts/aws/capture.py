@@ -1,6 +1,7 @@
 """High-resolution screenshots of a running SentinelOps dashboard.
 
-Runs on the control plane inside the Playwright image (see shoot.sh). Signs in
+Runs on the control plane inside the Playwright image (see shoot.sh), against the
+frontend container directly: Caddy only lets the admin network in. Signs in
 with the bootstrap admin from /opt/sentinelops/.env; the password is read here
 and never printed.
 """

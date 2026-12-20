@@ -33,7 +33,7 @@ aws s3api create-bucket --region "$REGION" --bucket "$BUCKET" \
   --create-bucket-configuration LocationConstraint="$REGION" >/dev/null 2>&1 || true
 PUT=$(python3 -c "import boto3,sys;print(boto3.client('s3',region_name='$REGION').generate_presigned_url('put_object',Params={'Bucket':'$BUCKET','Key':'shots.tgz'},ExpiresIn=3600))")
 
-CMD="set -e; cd /opt/sentinelops && git fetch -q --depth 1 origin shots-tooling && git show FETCH_HEAD:scripts/aws/capture.py > /tmp/capture.py; rm -rf /tmp/shots; mkdir -p /tmp/shots; docker run --rm --network host --add-host $HOST:127.0.0.1 -v /tmp/capture.py:/capture.py:ro -v /opt/sentinelops/.env:/env/.env:ro -v /tmp/shots:/out mcr.microsoft.com/playwright/python:v1.49.0-noble bash -c 'pip install -q playwright==1.49.0 >/dev/null 2>&1; python /capture.py https://$HOST /out'; tar -C /tmp -czf /tmp/shots.tgz shots; ls -la /tmp/shots.tgz; curl -sf -X PUT -T /tmp/shots.tgz '$PUT' && echo uploaded"
+CMD="set -e; cd /opt/sentinelops && git fetch -q --depth 1 origin shots-tooling && git show FETCH_HEAD:scripts/aws/capture.py > /tmp/capture.py; rm -rf /tmp/shots; mkdir -p /tmp/shots; docker run --rm --network host -v /tmp/capture.py:/capture.py:ro -v /opt/sentinelops/.env:/env/.env:ro -v /tmp/shots:/out mcr.microsoft.com/playwright/python:v1.49.0-noble bash -c 'pip install -q playwright==1.49.0 >/dev/null 2>&1; python /capture.py http://localhost:8080 /out'; tar -C /tmp -czf /tmp/shots.tgz shots; ls -la /tmp/shots.tgz; curl -sf -X PUT -T /tmp/shots.tgz '$PUT' && echo uploaded"
 run "$CP" 900 "$(jq -nc --arg c "$CMD" '{commands:[$c]}')"
 
 echo "GET_URL=$(aws s3 presign "s3://$BUCKET/shots.tgz" --region "$REGION" --expires-in 3600)"
