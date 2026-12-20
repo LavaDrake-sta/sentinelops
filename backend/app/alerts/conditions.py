@@ -43,8 +43,11 @@ from app.models.server import Agent, Server
 
 # A sample older than this is not "current" for duration-less rules.
 FRESH_SECONDS = 120
-# The oldest sample in the window must be at least this share of the duration old.
-COVERAGE = 0.8
+# A duration rule looks back this much further than its duration, so that the oldest sample
+# it sees is at least `duration` old whatever the agent's phase. Without it, a 30 s rule on
+# an agent reporting every 15 s, evaluated every 30 s, saw two samples whose oldest could be
+# stuck under 30 s on every cycle, and never fired (found on a real AWS deployment).
+DURATION_SLACK = timedelta(seconds=30)
 ERROR_RATE_DEFAULT_WINDOW = 300
 ANOMALY_DEFAULT_WINDOW = 300
 ANOMALY_BASELINE = timedelta(hours=24)
@@ -168,7 +171,8 @@ async def _threshold(
                 firing.append(Firing(server_id, res, value, _title(rule, target, res, value)))
         return firing
 
-    window_start = now - timedelta(seconds=rule.duration_seconds)
+    duration = timedelta(seconds=rule.duration_seconds)
+    window_start = now - duration - DURATION_SLACK
     agg = (
         select(
             samples.c.server_id,
@@ -186,8 +190,9 @@ async def _threshold(
     for row in (await session.execute(agg)).all():
         if not _matches(row.res, rule.resource_filter):
             continue
-        # How long the condition has been observed: from the oldest sample in the window.
-        covered = (now - row.first).total_seconds() >= COVERAGE * rule.duration_seconds
+        # The condition must have been observed for the whole duration: every sample since
+        # window_start breaches (checked below), and the oldest of them is old enough.
+        covered = now - row.first >= duration
         fresh = row.last >= now - timedelta(seconds=FRESH_SECONDS)
         if row.n < 2 or not covered or not fresh:
             continue
