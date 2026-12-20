@@ -15,9 +15,9 @@ import urllib.request
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from sentinel_agent import __version__
 from sentinel_agent.schemas import (
@@ -53,6 +53,18 @@ class EndpointError(TransportError):
 
 class RejectedError(TransportError):
     pass
+
+
+# The API answers with a few hundred bytes. A larger answer means something is wrong on the
+# other end (a broken proxy, or a compromised control plane), so it is never read whole.
+MAX_RESPONSE_BYTES = 1024 * 1024
+
+
+def _read_capped(stream: Any) -> bytes:
+    body: bytes = stream.read(MAX_RESPONSE_BYTES + 1)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise TransientError(f"response larger than {MAX_RESPONSE_BYTES} bytes, ignored")
+    return body
 
 
 class Sender(Protocol):
@@ -124,7 +136,14 @@ class HttpSender:
 
     def claim_recovery(self) -> list[RecoveryCommand]:
         body = self._post(RECOVERY_CLAIM_PATH, None)
-        return RecoveryClaim.model_validate_json(body).commands
+        try:
+            return RecoveryClaim.model_validate_json(body).commands
+        except ValidationError as exc:
+            # A malformed answer must not take the agent down (it used to escape tick()
+            # and end the process): treat it like an unreachable API and try later.
+            raise TransientError(
+                f"invalid recovery claim from the API: {exc.error_count()} error(s)"
+            ) from exc
 
     def report_recovery(self, action_id: str, result: RecoveryResult) -> None:
         try:
@@ -152,11 +171,10 @@ class HttpSender:
             with urllib.request.urlopen(  # noqa: S310
                 request, timeout=self._timeout, context=self._ssl
             ) as response:
-                body: bytes = response.read()
-                return body
+                return _read_capped(response)
         except urllib.error.HTTPError as exc:
             status = exc.code
-            detail = f"HTTP {status} {_error_detail(exc.read())}"
+            detail = f"HTTP {status} {_error_detail(exc.read(64 * 1024))}"
             retry_after = parse_retry_after(exc.headers.get("Retry-After"))
             if status in (401, 403, 409):
                 raise AuthError(detail, status=status) from exc
