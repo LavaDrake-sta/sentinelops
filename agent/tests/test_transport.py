@@ -11,6 +11,7 @@ import pytest
 
 from sentinel_agent.schemas import MetricsBatch
 from sentinel_agent.transport import (
+    MAX_RESPONSE_BYTES,
     AuthError,
     EndpointError,
     HttpSender,
@@ -25,13 +26,18 @@ class Handler(BaseHTTPRequestHandler):
     status: ClassVar[int] = 202
     headers_to_send: ClassVar[dict[str, str]] = {}
     received: ClassVar[list[dict[str, Any]]] = []
+    body: ClassVar[bytes | None] = None
 
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers["Content-Length"]))
         Handler.received.append(
-            {"path": self.path, "headers": dict(self.headers), "body": json.loads(body)}
+            {
+                "path": self.path,
+                "headers": dict(self.headers),
+                "body": json.loads(body) if body else None,
+            }
         )
-        payload = json.dumps({"error": {"code": "x", "message": "nope"}}).encode()
+        payload = Handler.body or json.dumps({"error": {"code": "x", "message": "nope"}}).encode()
         self.send_response(Handler.status)
         for key, value in Handler.headers_to_send.items():
             self.send_header(key, value)
@@ -46,6 +52,7 @@ class Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def server() -> Iterator[str]:
     Handler.status, Handler.headers_to_send, Handler.received = 202, {}, []
+    Handler.body = None
     httpd = HTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -141,3 +148,68 @@ def test_logs_are_posted_to_the_logs_endpoint(server: str) -> None:
     [request] = Handler.received
     assert request["path"] == "/api/agent/v1/logs"
     assert request["body"]["entries"][0]["message"] == "boom"
+
+
+def test_an_oversized_answer_is_not_read_whole(server: str) -> None:
+    Handler.body = b"x" * (MAX_RESPONSE_BYTES + 1)
+    with pytest.raises(TransientError, match="larger than"):
+        HttpSender(server, "tok", timeout=2).send(batch())
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        b"not json",
+        b'{"commands": "nope"}',
+        json.dumps(
+            {
+                "commands": [
+                    {
+                        "id": "a",
+                        "action_type": "restart_service",
+                        "target": "x" * 300,
+                        "expires_at": "2030-01-01T00:00:00Z",
+                    }
+                ]
+            }
+        ).encode(),
+        json.dumps(
+            {
+                "commands": [
+                    {
+                        "id": str(i),
+                        "action_type": "health_check",
+                        "target": "nginx",
+                        "expires_at": "2030-01-01T00:00:00Z",
+                    }
+                    for i in range(11)
+                ]
+            }
+        ).encode(),
+    ],
+)
+def test_a_malformed_recovery_claim_is_a_transient_error(server: str, answer: bytes) -> None:
+    """It used to raise a ValidationError that escaped tick() and ended the agent."""
+    Handler.status, Handler.body = 200, answer
+    with pytest.raises(TransientError, match="invalid recovery claim"):
+        HttpSender(server, "tok", timeout=2).claim_recovery()
+
+
+def test_unknown_fields_in_a_claim_are_ignored(server: str) -> None:
+    Handler.status = 200
+    Handler.body = json.dumps(
+        {
+            "commands": [
+                {
+                    "id": "a1",
+                    "action_type": "restart_service",
+                    "target": "nginx.service",
+                    "priority": "high",
+                    "expires_at": "2030-01-01T00:00:00Z",
+                }
+            ],
+            "next_poll_s": 15,
+        }
+    ).encode()
+    commands = HttpSender(server, "tok", timeout=2).claim_recovery()
+    assert [c.target for c in commands] == ["nginx.service"]

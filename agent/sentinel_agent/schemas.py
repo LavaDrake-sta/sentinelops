@@ -165,14 +165,18 @@ class RecoveryOffer(BaseModel):
 
 
 class RecoveryCommand(BaseModel):
-    id: str
-    action_type: str
-    target: str
+    """An action handed out by the API. Bounded, so a hostile answer stays small; unknown
+    fields are ignored rather than refused, so a newer API does not break older agents.
+    The real gate is RecoveryExecutor's local allowlist, not this schema."""
+
+    id: str = Field(min_length=1, max_length=64)
+    action_type: str = Field(min_length=1, max_length=64)
+    target: str = Field(min_length=1, max_length=256)
     expires_at: AwareDatetime
 
 
 class RecoveryClaim(BaseModel):
-    commands: list[RecoveryCommand]
+    commands: list[RecoveryCommand] = Field(max_length=10)
 
 
 class RecoveryResult(BaseModel):
