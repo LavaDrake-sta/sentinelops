@@ -154,6 +154,39 @@ async def test_service_down_names_the_unit_and_respects_the_filter(
     assert (await active(db_session))[0].resource_key == "nginx.service"
 
 
+async def test_a_short_rule_fires_whatever_the_agents_phase(
+    api: AsyncClient, db_session: AsyncSession
+) -> None:
+    """Regression (real AWS deployment): 15 s reports, a 30 s rule, evaluated every 30 s.
+
+    Samples at -50, -35, -20, -5 s. Looking back exactly 30 s sees -20 and -5 only; the
+    oldest is 20 s old, short of the duration, and with this phase it stays so on every
+    cycle: the alert never opened although nginx had been down for minutes.
+    """
+    fleet = Fleet(api)
+    await fleet.add("web-1")
+    db_session.add(rule(metric=AlertMetric.SERVICE_DOWN, duration_seconds=30))
+    await db_session.commit()
+    await fleet.report("web-1", NOW - timedelta(seconds=50), 1, nginx_active=False)
+
+    report = await evaluate_all(db_session, now=NOW)
+
+    assert [a.title for a in report.opened] == ["web-1 nginx.service: service is down"]
+
+
+async def test_a_short_rule_does_not_fire_before_its_duration(
+    api: AsyncClient, db_session: AsyncSession
+) -> None:
+    fleet = Fleet(api)
+    await fleet.add("web-1")
+    db_session.add(rule(metric=AlertMetric.SERVICE_DOWN, duration_seconds=30))
+    await db_session.commit()
+    await fleet.report("web-1", NOW - timedelta(seconds=60), 0.5)  # up at -60, -45
+    await fleet.report("web-1", NOW - timedelta(seconds=25), 0.5, nginx_active=False)  # -25, -10
+
+    assert (await evaluate_all(db_session, now=NOW)).opened == []  # down for 25 s only
+
+
 async def test_offline_server_gets_a_heartbeat_alert_and_keeps_its_other_alerts(
     api: AsyncClient, db_session: AsyncSession
 ) -> None:
