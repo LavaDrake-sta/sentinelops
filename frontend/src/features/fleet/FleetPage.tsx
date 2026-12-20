@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 
 import { useFleetSummary, useFleetVitals, useServers } from "../../api/queries";
 import type { GroupHealth, Server, ServerVitals, StatusCounts } from "../../api/types";
+import { useAuth } from "../../auth/AuthContext";
 import { StatusLamp } from "../../components/StatusLamp";
 import { formatAgo, formatPercent } from "../../lib/format";
 
@@ -118,6 +119,7 @@ export function FleetPage() {
   const summary = useFleetSummary();
   const servers = useServers();
   const vitals = useFleetVitals();
+  const { can } = useAuth();
 
   if (summary.isPending || servers.isPending) {
     return <p className="text-muted">Loading the fleet…</p>;
@@ -140,11 +142,19 @@ export function FleetPage() {
 
   return (
     <div className="flex flex-col gap-10">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-bold tracking-tight">Fleet</h1>
-        <p className="max-w-[70ch] text-lg text-muted">
-          {fleetSentence(summary.data.servers, summary.data.active_alerts)}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-bold tracking-tight">Fleet</h1>
+          <p className="max-w-[70ch] text-lg text-muted">
+            {fleetSentence(summary.data.servers, summary.data.active_alerts)}
+          </p>
+        </div>
+        {/* Always reachable for admins (it left the top menu); the empty fleet has its own, bigger one. */}
+        {can("admin") && summary.data.servers.total > 0 && (
+          <Link to="/servers/new" className="shrink-0 rounded-md bg-ink px-4 py-2 text-paper hover:bg-ink/90">
+            Add server
+          </Link>
+        )}
       </div>
 
       {summary.data.servers.total === 0 ? (
