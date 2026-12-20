@@ -68,6 +68,26 @@ describe("FleetPage", () => {
     expect(screen.getByText("Last report never. Values below are from then.")).toBeInTheDocument();
   });
 
+  it("keeps 'Add server' within reach of admins once there are servers", async () => {
+    // Regression: it left the top menu, and the Fleet page only offered it on an empty fleet.
+    const oneServer = () =>
+      stubApi({
+        "GET /api/v1/fleet/summary": summary({ servers: counts({ healthy: 1 }) }),
+        "GET /api/v1/servers": { items: [server({ id: "a", name: "web-1" })], total: 1, limit: 200, offset: 0 },
+        "GET /api/v1/fleet/vitals": [],
+      });
+
+    oneServer();
+    const { unmount } = renderPage(<FleetPage />, { role: "admin" });
+    expect(await screen.findByRole("link", { name: "Add server" })).toHaveAttribute("href", "/servers/new");
+    unmount();
+
+    oneServer();
+    renderPage(<FleetPage />, { role: "viewer" });
+    expect(await screen.findByRole("link", { name: /web-1/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add server" })).not.toBeInTheDocument();
+  });
+
   it("explains a failed load", async () => {
     stubApi({});
     renderPage(<FleetPage />);
